@@ -1,0 +1,104 @@
+/**
+ * Every tunable number in the instrument, in one file (PLAN_V2 §16.1).
+ * If something feels wrong, the tuning guide in §16.2 says which value to change.
+ */
+
+/**
+ * Standard tuning, low E first. Derive notes from this rather than hardcoding
+ * note names, so an alternate tuning later is a one-line change.
+ * E2 = 40, A2 = 45, D3 = 50, G3 = 55, B3 = 59, E4 = 64.
+ */
+export const OPEN_STRING_MIDI: readonly number[] = [40, 45, 50, 55, 59, 64];
+
+/** Human labels for the six lines, low E first. */
+export const STRING_NAMES: readonly string[] = ["E", "A", "D", "G", "B", "e"];
+
+/** Full names used in tooltips / the debug view. */
+export const STRING_LONG_NAMES: readonly string[] = [
+  "low E",
+  "A",
+  "D",
+  "G",
+  "B",
+  "high E",
+];
+
+export const STRING_COUNT = 6;
+
+/* --------------------------------------------------------- string panel --- */
+
+export interface StringPanelConfig {
+  /**
+   * Half-height of the dead band around each line, in normalized screen units.
+   * Bigger = fewer jitter plucks, but small deliberate movements get missed.
+   * 0.004 is ~3px on an 800px-tall window.
+   */
+  deadBand: number;
+  /** Minimum gap between plucks of the SAME string, ms. */
+  refractoryMs: number;
+  /** Plucks closer than this (and continuing in one direction) are one stroke. */
+  strokeWindowMs: number;
+  /** Speed (normalized units/ms) that maps to the velocity floor. */
+  speedFloor: number;
+  /** Speed that maps to the velocity ceiling. */
+  speedCeil: number;
+  velocityFloor: number;
+  velocityCeiling: number;
+  /** Random detune jitter (cents, peak-to-peak) so repeats don't sound robotic. */
+  detuneCents: number;
+}
+
+export const STRING_PANEL_DEFAULTS: StringPanelConfig = {
+  deadBand: 0.004,
+  refractoryMs: 55,
+  strokeWindowMs: 140,
+  // A full-panel sweep (~0.75 of the screen height) in 500ms is ~0.0015/ms;
+  // a fast flick in 80ms is ~0.009/ms. Map between those.
+  speedFloor: 0.0006,
+  speedCeil: 0.0075,
+  velocityFloor: 40,
+  velocityCeiling: 127,
+  detuneCents: 6,
+};
+
+/* ----------------------------------------------------------------- input --- */
+
+export interface InputConfig {
+  /**
+   * Which gesture disarms the pointer (PLAN_V2 §5.4).
+   * M0 supports "always" and "mouseButton"; hand gates arrive with M3.
+   */
+  gate: "always" | "mouseButton" | "depthAndMargins" | "fistOpen" | "pinch";
+  /** |z| inside this band counts as "on the playing plane". */
+  depthBand: number;
+  /** Arm below this |z|, disarm above the higher one (hysteresis). */
+  armAt: number;
+  disarmAt: number;
+}
+
+export const INPUT_DEFAULTS: InputConfig = {
+  gate: "always",
+  depthBand: 0.35,
+  armAt: 0.3,
+  disarmAt: 0.4,
+};
+
+/* ----------------------------------------------------------------- audio --- */
+
+export interface AudioConfig {
+  latencyHint: AudioContextLatencyCategory;
+  /** Seconds of headroom before the first scheduled note. */
+  lookaheadSec: number;
+  masterGain: number;
+  instrument: string;
+  kit: string;
+  onLoadProgress?: (progress: number) => void;
+}
+
+export const AUDIO_DEFAULTS: Omit<AudioConfig, "onLoadProgress"> = {
+  latencyHint: "interactive",
+  lookaheadSec: 0.02,
+  masterGain: 0.8,
+  instrument: "acoustic_guitar_steel",
+  kit: "MusyngKite",
+};
