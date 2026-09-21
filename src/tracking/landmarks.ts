@@ -45,8 +45,20 @@ export function depthFromPalm(
   return (calibrate.ref - size) / calibrate.ref;
 }
 
-/** Fist when all four fingertips are curled near their MCP joints. */
+/**
+ * Fist when all four fingertips are curled near their MCP joints.
+ *
+ * Scale-invariant: each tip-to-MCP distance is compared against the hand's
+ * own palm size (wrist -> middle MCP), so it works near or far from the
+ * camera. A curled finger sits at roughly 25-55% of palm length; an extended
+ * one at ~90%+. The 0.55 threshold sits in the gap. Requires 3 of 4 fingers
+ * so a stray thumb or index doesn't block play.
+ */
 export function isFist(lm: readonly Landmark3D[]): boolean {
+  const w = lm[WRIST]!;
+  const m = lm[MIDDLE_MCP]!;
+  const palm = Math.hypot(m.x - w.x, m.y - w.y);
+  if (palm < 1e-5) return false;
   const pairs: Array<[number, number]> = [
     [INDEX_TIP, INDEX_MCP],
     [MIDDLE_TIP, MIDDLE_MCP],
@@ -56,18 +68,19 @@ export function isFist(lm: readonly Landmark3D[]): boolean {
   let curled = 0;
   for (const [tip, mcp] of pairs) {
     const t = lm[tip]!;
-    const m = lm[mcp]!;
-    // Tip below its MCP (screen y down) at less than ~60% of finger length
-    // apart means curled. Approximate with a fixed normalized threshold.
-    const d = Math.hypot(t.x - m.x, t.y - m.y);
-    if (d < 0.06) curled++;
+    const mc = lm[mcp]!;
+    const d = Math.hypot(t.x - mc.x, t.y - mc.y);
+    if (d < palm * 0.6) curled++;
   }
   return curled >= 3;
 }
 
-/** Pinch when thumb tip and index tip touch. */
+/** Pinch when thumb tip and index tip touch (relative to palm size). */
 export function isPinch(lm: readonly Landmark3D[]): boolean {
   const t = lm[THUMB_TIP]!;
   const i = lm[INDEX_TIP]!;
-  return Math.hypot(t.x - i.x, t.y - i.y) < 0.035;
+  const w = lm[WRIST]!;
+  const m = lm[MIDDLE_MCP]!;
+  const palm = Math.hypot(m.x - w.x, m.y - w.y);
+  return Math.hypot(t.x - i.x, t.y - i.y) < palm * 0.35;
 }

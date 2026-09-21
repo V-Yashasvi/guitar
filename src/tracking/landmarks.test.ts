@@ -40,11 +40,12 @@ describe("depthFromPalm", () => {
 describe("isFist / isPinch", () => {
   it("open hand is neither", () => {
     const lm = blank();
-    // Spread fingertips far from MCPs.
-    lm[5] = { x: 0.4, y: 0.4, z: 0 }; lm[8] = { x: 0.4, y: 0.2, z: 0 };
-    lm[9] = { x: 0.5, y: 0.4, z: 0 }; lm[12] = { x: 0.5, y: 0.2, z: 0 };
-    lm[13] = { x: 0.6, y: 0.4, z: 0 }; lm[16] = { x: 0.6, y: 0.2, z: 0 };
-    lm[17] = { x: 0.7, y: 0.4, z: 0 }; lm[20] = { x: 0.7, y: 0.2, z: 0 };
+    // Spread fingertips far from MCPs. Palm = wrist(0.5,0.8) -> MCP(0.5,0.6) = 0.2.
+    lm[0] = { x: 0.5, y: 0.8, z: 0 };
+    lm[5] = { x: 0.4, y: 0.6, z: 0 }; lm[8] = { x: 0.4, y: 0.2, z: 0 };
+    lm[9] = { x: 0.5, y: 0.6, z: 0 }; lm[12] = { x: 0.5, y: 0.2, z: 0 };
+    lm[13] = { x: 0.6, y: 0.6, z: 0 }; lm[16] = { x: 0.6, y: 0.2, z: 0 };
+    lm[17] = { x: 0.7, y: 0.6, z: 0 }; lm[20] = { x: 0.7, y: 0.2, z: 0 };
     lm[4] = { x: 0.3, y: 0.5, z: 0 };
     expect(isFist(lm)).toBe(false);
     expect(isPinch(lm)).toBe(false);
@@ -52,6 +53,7 @@ describe("isFist / isPinch", () => {
 
   it("curled fingertips read as fist, touching thumb+index as pinch", () => {
     const lm = blank();
+    lm[0] = { x: 0.5, y: 0.8, z: 0 }; lm[9] = { x: 0.5, y: 0.6, z: 0 }; // palm 0.2
     lm[5] = { x: 0.4, y: 0.4, z: 0 }; lm[8] = { x: 0.41, y: 0.41, z: 0 };
     lm[9] = { x: 0.5, y: 0.4, z: 0 }; lm[12] = { x: 0.51, y: 0.41, z: 0 };
     lm[13] = { x: 0.6, y: 0.4, z: 0 }; lm[16] = { x: 0.61, y: 0.41, z: 0 };
@@ -59,5 +61,16 @@ describe("isFist / isPinch", () => {
     lm[4] = { x: 0.41, y: 0.41, z: 0 };
     expect(isFist(lm)).toBe(true);
     expect(isPinch(lm)).toBe(true);
+  });
+
+  it("fist detection is scale-invariant: a small open hand is NOT a fist", () => {
+    // The old fixed 0.06 threshold misread a hand far from the camera.
+    const lm = blank();
+    lm[0] = { x: 0.5, y: 0.62, z: 0 }; lm[9] = { x: 0.5, y: 0.58, z: 0 }; // palm 0.04
+    lm[5] = { x: 0.48, y: 0.58, z: 0 }; lm[8] = { x: 0.48, y: 0.54, z: 0 };
+    lm[12] = { x: 0.5, y: 0.54, z: 0 };
+    lm[13] = { x: 0.52, y: 0.58, z: 0 }; lm[16] = { x: 0.52, y: 0.54, z: 0 };
+    lm[17] = { x: 0.54, y: 0.58, z: 0 }; lm[20] = { x: 0.54, y: 0.54, z: 0 };
+    expect(isFist(lm)).toBe(false); // tips 100% of palm away — extended
   });
 });
