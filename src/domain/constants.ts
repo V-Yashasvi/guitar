@@ -77,7 +77,9 @@ export interface InputConfig {
 }
 
 export const INPUT_DEFAULTS: InputConfig = {
-  gate: "always",
+  // fistOpen: an open hand plays; making a fist lifts the pick, so the RETURN
+  // path of a strum is silent and down-down is possible (the #1 playability fix).
+  gate: "fistOpen",
   depthBand: 0.35,
   armAt: 0.3,
   disarmAt: 0.4,

@@ -10,6 +10,8 @@ export function RingControls() {
   const ringKey = useAppStore((s) => s.ringKey);
   const setRingMode = useAppStore((s) => s.setRingMode);
   const setRingKey = useAppStore((s) => s.setRingKey);
+  const handGate = useAppStore((s) => s.handGate);
+  const setHandGate = useAppStore((s) => s.setHandGate);
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <div className="flex overflow-hidden rounded-lg border border-border">
@@ -42,6 +44,17 @@ export function RingControls() {
           ))}
         </div>
       )}
+      <select
+        value={handGate}
+        onChange={(e) => setHandGate(e.target.value as typeof handGate)}
+        className="rounded-md border border-border bg-surface px-2 py-1 font-mono text-xs text-muted"
+        title="When do hands make sound? fistOpen = open hand plays, fist moves silently"
+      >
+        <option value="fistOpen">gate: open hand plays · fist silent</option>
+        <option value="pinch">gate: pinch plays</option>
+        <option value="depthAndMargins">gate: depth + margins</option>
+        <option value="always">gate: always (return strokes pluck!)</option>
+      </select>
     </div>
   );
 }

@@ -9,6 +9,8 @@ import { GuitarAudioEngine } from "./audio/engine";
 import { Instrument } from "./engine/instrument";
 import { createRingController } from "./domain/panels/ringController";
 import { ringSlots } from "./domain/panels/ringPanel";
+import { INPUT_DEFAULTS } from "./domain/constants";
+import { HAND_MAPPING_DEFAULTS } from "./tracking/handMapping";
 import type { Pointer, StringPanelLayout } from "./domain/types";
 import { MousePointerAdapter } from "./input/mouseAdapter";
 import { HandPointerAdapter } from "./input/handAdapter";
@@ -62,6 +64,7 @@ export function App() {
   const ringEl = useRef<HTMLDivElement | null>(null);
   const stringsEl = useRef<HTMLDivElement | null>(null);
   const ringApi = useRef<{ feedExternal: (x: number, y: number, t: number, armed: boolean) => void } | null>(null);
+  const stringsApi = useRef<{ setExternal: (p: { x: number; y: number; armed: boolean } | null) => void } | null>(null);
   const { videoRef, status: camStat, detail: camDetail, start: startCam, stop: stopCam, onResult } =
     useCameraTracking();
 
@@ -69,7 +72,9 @@ export function App() {
   useEffect(() => {
     const off = onResult((snap) => {
       const pts = handAdapter.push(snap.hands, snap.tMono);
+      let anyHand = false;
       for (const p of pts) {
+        anyHand = true;
         if (p.id === "hand-left") {
           const loc = toLocal(p, ringEl.current);
           if (loc && ringApi.current) {
@@ -79,14 +84,37 @@ export function App() {
           const loc = toLocal(p, stringsEl.current);
           if (loc) {
             const local: Pointer = { ...p, x: loc.x, y: loc.y };
+            // Show the pick on the panel (position + armed state), then play.
+            stringsApi.current?.setExternal({ x: loc.x, y: loc.y, armed: p.armed });
             instrument.feed(local);
           }
         }
       }
+      if (!anyHand) stringsApi.current?.setExternal(null);
       instrument.idleFlush(snap.tMono);
     });
     return off;
   }, [onResult, handAdapter, instrument]);
+
+  // Store settings (gate, mirror, swap) -> hand adapter, live.
+  useEffect(() => {
+    const unsub = useAppStore.subscribe((s) => {
+      handAdapter.setConfig({
+        input: { ...INPUT_DEFAULTS, gate: s.handGate },
+        mapping: {
+          ...HAND_MAPPING_DEFAULTS,
+          mirrorX: s.mirrorHands,
+          swapHands: s.swapHands,
+        },
+      });
+    });
+    const s = useAppStore.getState();
+    handAdapter.setConfig({
+      input: { ...INPUT_DEFAULTS, gate: s.handGate },
+      mapping: { ...HAND_MAPPING_DEFAULTS, mirrorX: s.mirrorHands, swapHands: s.swapHands },
+    });
+    return unsub;
+  }, [handAdapter]);
   const panelEl = useRef<HTMLDivElement>(null);
   // Mirror of the cursor for the canvas ghost dot. The adapter feeds the
   // instrument; the canvas only *displays* this mirror (never drives logic).
@@ -161,6 +189,7 @@ export function App() {
           <div className="min-h-48 flex-1" ref={stringsEl}>
             <StringPanel
               layoutRef={layoutRef}
+              onApi={(api) => { stringsApi.current = api; }}
               onCursor={(x, y) => { cursorMirror.current = { x, y }; }}
             />
           </div>

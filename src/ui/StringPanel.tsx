@@ -20,12 +20,31 @@ export function layoutForRect(_w: number, h: number): StringPanelLayout {
 interface Props {
   onCursor: (x: number, y: number) => void;
   layoutRef: React.MutableRefObject<StringPanelLayout>;
+  /** Imperative feed for the tracked right hand (invisible-DOM path). */
+  onApi?: (api: { setExternal: (p: { x: number; y: number; armed: boolean } | null) => void }) => void;
 }
-export function StringPanel({ onCursor, layoutRef }: Props) {
+export function StringPanel({ onCursor, layoutRef, onApi }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const chordId = useAppStore((s) => s.chordId);
   const lastStroke = useAppStore((s) => s.lastStroke);
   const cursor = useRef<{ x: number; y: number; armed: boolean } | null>(null);
+  /** Tracked-hand pick ghost (separate from the mouse cursor). */
+  const external = useRef<{ x: number; y: number; armed: boolean } | null>(null);
+  const trail = useRef<{ x: number; y: number; t: number; armed: boolean }[]>([]);
+  useEffect(() => {
+    onApi?.({
+      setExternal: (p) => {
+        external.current = p;
+        if (p) {
+          trail.current.push({ ...p, t: performance.now() });
+          trail.current = trail.current.filter((q) => performance.now() - q.t < 450);
+        } else {
+          trail.current = [];
+        }
+      },
+    });
+    return () => onApi?.({ setExternal: () => {} });
+  }, [onApi]);
   const ripples = useRef<{ y: number; t0: number; x: number }[]>([]);
   useEffect(() => {
     if (lastStroke) {
@@ -74,6 +93,66 @@ export function StringPanel({ onCursor, layoutRef }: Props) {
         ctx.strokeStyle = `rgba(245,158,11,${1 - age})`;
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(rp.x * w, rp.y * h, 6 + age * 46, 0, Math.PI * 2); ctx.stroke();
+      }
+      // Nearest-string highlight for the hand pick: shows WHICH string you're on.
+      const e = external.current;
+      if (e) {
+        let nearest = -1;
+        let bestD = Infinity;
+        for (let i = 0; i < STRING_COUNT; i++) {
+          const d = Math.abs((L.lineY[i] ?? 0.5) - e.y);
+          if (d < bestD) { bestD = d; nearest = i; }
+        }
+        if (nearest >= 0 && bestD < 0.06) {
+          const yN = L.lineY[nearest] ?? 0.5;
+          ctx.strokeStyle = e.armed ? "rgba(34,211,238,0.65)" : "rgba(107,124,142,0.5)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(L.xMin * w, yN * h); ctx.lineTo(L.xMax * w, yN * h);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      // Hand trail: last ~450ms of pick movement.
+      for (let i = 1; i < trail.current.length; i++) {
+        const a = trail.current[i - 1]!;
+        const b = trail.current[i]!;
+        const age = (performance.now() - b.t) / 450;
+        ctx.strokeStyle = b.armed
+          ? `rgba(34,211,238,${(1 - age) * 0.6})`
+          : `rgba(107,124,142,${(1 - age) * 0.3})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(a.x * w, a.y * h); ctx.lineTo(b.x * w, b.y * h);
+        ctx.stroke();
+      }
+      // Hand pick ghost: a triangle pick — solid when armed (will pluck),
+      // hollow grey when disarmed (moving silently).
+      if (e) {
+        const px = e.x * w, py = e.y * h;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.beginPath();
+        ctx.moveTo(0, 12); ctx.lineTo(-8, -6); ctx.lineTo(8, -6);
+        ctx.closePath();
+        if (e.armed) {
+          ctx.fillStyle = "#22d3ee";
+          ctx.fill();
+          ctx.strokeStyle = "#0e7490";
+        } else {
+          ctx.strokeStyle = "#6b7c8e";
+          ctx.setLineDash([4, 3]);
+        }
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        if (!e.armed) {
+          ctx.fillStyle = "#6b7c8e";
+          ctx.font = "10px ui-monospace, monospace";
+          ctx.fillText("silent (gate)", px + 12, py - 8);
+        }
       }
       const c = cursor.current;
       if (c) {
