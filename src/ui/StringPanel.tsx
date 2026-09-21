@@ -4,7 +4,7 @@
  * Pointer -> normalized coords; layout derived from canvas size.
  */
 import { useEffect, useRef } from "react";
-import { BEGINNER_CHORD_IDS, requireChord } from "../domain/chords/chordData";
+import { requireChord } from "../domain/chords/chordData";
 import { noteNameFor } from "../domain/chords/voicing";
 import { STRING_COUNT, STRING_NAMES } from "../domain/constants";
 import type { StringPanelLayout } from "../domain/types";
@@ -103,27 +103,6 @@ export function StringPanel({ onCursor, layoutRef }: Props) {
         chord <span className="tnum text-text">{chordId}</span>
         <span className="ml-3 text-xs">sweep ↓↑ across the lines — every crossing plucks</span>
       </div>
-    </div>
-  );
-}
-export function ChordPicker() {
-  const chordId = useAppStore((s) => s.chordId);
-  const setChord = useAppStore((s) => s.setChord);
-  return (
-    <div className="flex flex-wrap gap-2">
-      {BEGINNER_CHORD_IDS.map((id) => (
-        <button
-          key={id}
-          onClick={() => setChord(id)}
-          className={`rounded-lg border px-3 py-1.5 font-mono text-sm ${
-            id === chordId
-              ? "border-accent bg-accent/15 text-text"
-              : "border-border bg-surface text-muted hover:text-text"
-          }`}
-        >
-          {id}
-        </button>
-      ))}
     </div>
   );
 }

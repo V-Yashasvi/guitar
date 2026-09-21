@@ -102,3 +102,39 @@ export const AUDIO_DEFAULTS: Omit<AudioConfig, "onLoadProgress"> = {
   instrument: "acoustic_guitar_steel",
   kit: "MusyngKite",
 };
+
+/* -------------------------------------------------------------------- ring --- */
+
+export interface RingConfig {
+  /** Hover time (ms) before a pointed chord latches. */
+  dwellMs: number;
+  /** Radius below which the pointer is parked (selection frozen). */
+  deadZone: number;
+}
+
+export const RING_DEFAULTS: RingConfig = {
+  dwellMs: 240,
+  deadZone: 0.11,
+};
+
+/** Key presets: the 7 diatonic triads of each major key, I..vii°.
+ * vii° has no diminished shape in the library yet, so the presets carry the
+ * plain root there (M1 plays major/minor only); the 7th segment still shows
+ * both lanes of that root. Dim support is an M-line item, not an M1 blocker. */
+export const RING_KEY_PRESETS: Readonly<Record<string, readonly string[]>> = {
+  C: ["C", "Dm", "Em", "F", "G", "Am", "B"],
+  G: ["G", "Am", "Bm", "C", "D", "Em", "F#"],
+  D: ["D", "Em", "F#m", "G", "A", "Bm", "C#"],
+  A: ["A", "Bm", "C#m", "D", "E", "F#m", "G#"],
+  E: ["E", "F#m", "G#m", "A", "B", "C#m", "D#"],
+  F: ["F", "Gm", "Am", "A#", "C", "Dm", "E"],
+  "A#": ["A#", "Cm", "Dm", "D#", "F", "Gm", "A"],
+};
+
+/** Chromatic roots in semitone order C..B — displayed in fifths order (§6.3). */
+export const CHROMATIC_ROOTS: readonly string[] = [
+  "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+/** Display order for the 12 chromatic roots: circle of fifths from C. */
+export const CHROMATIC_FIFTHS_ORDER: readonly number[] = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];

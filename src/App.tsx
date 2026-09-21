@@ -1,6 +1,6 @@
 /**
- * App shell (M0): enable-audio gate -> chord picker + string panel.
- * M1 adds the ring; M2 patterns; M3 hand tracking.
+ * App shell (M1): enable-audio gate -> ring + string panel side by side.
+ * M2 patterns; M3 hand tracking.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GuitarAudioEngine } from "./audio/engine";
@@ -8,7 +8,9 @@ import { Instrument } from "./engine/instrument";
 import type { StringPanelLayout } from "./domain/types";
 import { MousePointerAdapter } from "./input/mouseAdapter";
 import { useAppStore } from "./store/useAppStore";
-import { ChordPicker, StringPanel } from "./ui/StringPanel";
+import { ChordRing } from "./ui/ChordRing";
+import { StringPanel } from "./ui/StringPanel";
+import { RingControls } from "./ui/RingControls";
 export function App() {
   const audio = useMemo(() => new GuitarAudioEngine(), []);
   const layoutRef = useRef<StringPanelLayout>({
@@ -62,7 +64,7 @@ export function App() {
     <div className="flex h-full flex-col gap-3 p-4">
       <header className="flex items-center justify-between">
         <h1 className="text-lg font-semibold tracking-tight">
-          GhostFret <span className="text-sm font-normal text-muted">M0 · mouse-playable strings</span>
+          GhostFret <span className="text-sm font-normal text-muted">M1 · ring + strings</span>
         </h1>
         <div className="tnum text-xs text-muted">
           audio: <span className={status === "ready" ? "text-ok" : status === "failed" ? "text-err" : "text-warn"}>{status}</span>
@@ -78,14 +80,21 @@ export function App() {
         </button>
       )}
       {error && <p className="text-sm text-err">{error}</p>}
-      <ChordPicker />
-      <div className="min-h-0 flex-1" ref={panelEl}>
-        <StringPanel
-          layoutRef={layoutRef}
-          onCursor={(x, y) => {
-            cursorMirror.current = { x, y };
+      <RingControls />
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <ChordRing
+          onPointer={(p) => {
+            instrument.idleFlush(p.tMono);
           }}
         />
+        <div className="min-h-0" ref={panelEl}>
+          <StringPanel
+            layoutRef={layoutRef}
+            onCursor={(x, y) => {
+              cursorMirror.current = { x, y };
+            }}
+          />
+        </div>
       </div>
       <footer className="tnum text-xs text-muted">
         {lastStroke

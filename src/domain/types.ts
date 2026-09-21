@@ -130,3 +130,37 @@ export interface RingSlot {
   lane: 0 | 1;
   chordId: string;
 }
+
+/* -------------------------------------------------------------------- ring --- */
+
+/** Ring mode: 7 key-relative segments or 12 chromatic roots x 2 lanes. */
+export type RingMode = "key" | "chromatic";
+
+/** Major = outer lane (0), minor = inner lane (1). Rotation-invariant. */
+export type RingLane = 0 | 1;
+
+/** Geometry of the ring in normalized panel coordinates (0..1). */
+export interface RingGeometry {
+  /** Center of the dial. */
+  cx: number;
+  cy: number;
+  /** Outer edge of the major lane (normalized units of panel height). */
+  rOuter: number;
+  /** Boundary between major and minor lanes. */
+  rMid: number;
+  /** Inner edge of the minor lane. */
+  rInner: number;
+  /** Radius below which the pointer is in the dead-zone hub. */
+  rDead: number;
+  /** Number of segments (7 or 12). */
+  segments: number;
+  /** Clockwise rotation of segment 0's boundary from 12 o'clock, radians. */
+  rotation: number;
+}
+
+/** A committed or candidate ring selection. */
+export interface RingSelection {
+  segment: number;
+  lane: RingLane;
+  chordId: string;
+}
