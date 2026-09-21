@@ -1,16 +1,36 @@
 /**
- * App shell (M1): enable-audio gate -> ring + string panel side by side.
- * M2 patterns; M3 hand tracking.
+ * App shell (M3): audio gate + camera gate; ring + strings side by side.
+ * The mouse always works. When the camera is ready, the LEFT hand drives the
+ * chord ring and the RIGHT hand drives the strings — through the same Pointer
+ * path as the mouse, so panels never know the source (PLAN_V2 §12.3).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GuitarAudioEngine } from "./audio/engine";
 import { Instrument } from "./engine/instrument";
-import type { StringPanelLayout } from "./domain/types";
+import { createRingController } from "./domain/panels/ringController";
+import { ringSlots } from "./domain/panels/ringPanel";
+import type { Pointer, StringPanelLayout } from "./domain/types";
 import { MousePointerAdapter } from "./input/mouseAdapter";
+import { HandPointerAdapter } from "./input/handAdapter";
+import { useCameraTracking } from "./hooks/useCameraTracking";
 import { useAppStore } from "./store/useAppStore";
+import type { CameraStatus } from "./hooks/useCameraTracking";
 import { ChordRing } from "./ui/ChordRing";
 import { StringPanel } from "./ui/StringPanel";
 import { RingControls } from "./ui/RingControls";
+import { CameraControls, CameraPreview } from "./ui/CameraPanel";
+
+/** Map a viewport-normalized point into an element's local [0,1]² space. */
+function toLocal(p: { x: number; y: number }, el: HTMLElement | null) {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width < 1 || r.height < 1) return null;
+  return {
+    x: (p.x * window.innerWidth - r.left) / r.width,
+    y: (p.y * window.innerHeight - r.top) / r.height,
+  };
+}
+
 export function App() {
   const audio = useMemo(() => new GuitarAudioEngine(), []);
   const layoutRef = useRef<StringPanelLayout>({
@@ -26,6 +46,47 @@ export function App() {
   const lastStroke = useAppStore((s) => s.lastStroke);
   const strokeCount = useAppStore((s) => s.strokeCount);
   const [error, setError] = useState<string | null>(null);
+  const [camStatus, setCamStatus] = useState<CameraStatus>("off");
+  void camStatus; // tracked for future UI badges; controls derive from camStat
+
+  // Shared dwell brain: the ring canvas (mouse) and the hand path both feed it.
+  const ringMode = useAppStore((s) => s.ringMode);
+  const ringKey = useAppStore((s) => s.ringKey);
+  const ringController = useMemo(
+    () => createRingController(ringSlots(ringMode, ringKey), useAppStore.getState().chordId),
+    [], // setSlots keeps it in sync on mode/key changes
+  );
+
+  // Hand adapter + camera hook. onResult routes: hand-left -> ring, hand-right -> strings.
+  const handAdapter = useMemo(() => new HandPointerAdapter(), []);
+  const ringEl = useRef<HTMLDivElement | null>(null);
+  const stringsEl = useRef<HTMLDivElement | null>(null);
+  const ringApi = useRef<{ feedExternal: (x: number, y: number, t: number, armed: boolean) => void } | null>(null);
+  const { videoRef, status: camStat, detail: camDetail, start: startCam, stop: stopCam, onResult } =
+    useCameraTracking();
+
+  // Camera results -> hand adapter -> per-hand routing into the panels.
+  useEffect(() => {
+    const off = onResult((snap) => {
+      const pts = handAdapter.push(snap.hands, snap.tMono);
+      for (const p of pts) {
+        if (p.id === "hand-left") {
+          const loc = toLocal(p, ringEl.current);
+          if (loc && ringApi.current) {
+            ringApi.current.feedExternal(loc.x, loc.y, p.tMono, p.armed);
+          }
+        } else if (p.id === "hand-right") {
+          const loc = toLocal(p, stringsEl.current);
+          if (loc) {
+            const local: Pointer = { ...p, x: loc.x, y: loc.y };
+            instrument.feed(local);
+          }
+        }
+      }
+      instrument.idleFlush(snap.tMono);
+    });
+    return off;
+  }, [onResult, handAdapter, instrument]);
   const panelEl = useRef<HTMLDivElement>(null);
   // Mirror of the cursor for the canvas ghost dot. The adapter feeds the
   // instrument; the canvas only *displays* this mirror (never drives logic).
@@ -81,19 +142,28 @@ export function App() {
       )}
       {error && <p className="text-sm text-err">{error}</p>}
       <RingControls />
+      <CameraControls
+        status={camStat}
+        detail={camDetail}
+        onStart={() => { setCamStatus("requesting"); void startCam(); }}
+        onStop={() => { stopCam(); setCamStatus("off"); }}
+      />
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <ChordRing
-          onPointer={(p) => {
-            instrument.idleFlush(p.tMono);
-          }}
-        />
-        <div className="min-h-0" ref={panelEl}>
-          <StringPanel
-            layoutRef={layoutRef}
-            onCursor={(x, y) => {
-              cursorMirror.current = { x, y };
-            }}
+        <div className="flex min-h-0 flex-col gap-3">
+          <ChordRing
+            controller={ringController}
+            onApi={(api) => { ringApi.current = api; }}
+            onPointer={(p) => { instrument.idleFlush(p.tMono); }}
           />
+        </div>
+        <div className="flex min-h-0 flex-col gap-3">
+          <CameraPreview videoRef={videoRef} status={camStat} />
+          <div className="min-h-48 flex-1" ref={stringsEl}>
+            <StringPanel
+              layoutRef={layoutRef}
+              onCursor={(x, y) => { cursorMirror.current = { x, y }; }}
+            />
+          </div>
         </div>
       </div>
       <footer className="tnum text-xs text-muted">

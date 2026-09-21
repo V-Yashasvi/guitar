@@ -1,20 +1,23 @@
 /**
- * Chord ring canvas (M1): N segments x 2 lanes, dwell-to-latch (PLAN_V2 §6).
+ * Chord ring canvas (M1/M3): N segments x 2 lanes, dwell-to-latch (§6).
  * Canvas-drawn; React only re-renders the centre readout.
- * In M1 the same mouse drives both panels (role switches by panel, tabs in M3).
+ * The dwell brain lives in the shared RingController: the mouse here and the
+ * LEFT HAND from App both go through controller.feed, so they can never
+ * diverge (the M1 inline-state bug, fixed).
  */
 import { useEffect, useMemo, useRef } from "react";
 import { getChord } from "../domain/chords/chordData";
-import { RING_DEFAULTS } from "../domain/constants";
 import {
-  createRingDwell,
   defaultRingGeometry,
   ringCandidate,
   ringSlots,
-  updateRingDwell,
-  type RingDwellState,
 } from "../domain/panels/ringPanel";
-import type { Pointer, RingGeometry, RingSelection } from "../domain/types";
+import type {
+  Pointer,
+  RingGeometry,
+  RingLane,
+} from "../domain/types";
+import type { RingController } from "../domain/panels/ringController";
 import { useAppStore } from "../store/useAppStore";
 
 export const TAU = Math.PI * 2;
@@ -27,10 +30,20 @@ export function geometryForRect(w: number, h: number, segments: number): RingGeo
 }
 
 interface Props {
-  onPointer: (p: Pointer) => void;
+  /** Shared dwell brain: mouse here, hand-left from App, both latch the same. */
+  controller: RingController;
+  onPointer?: (p: Pointer) => void;
+  /** App registers the external (hand) entry point once, on mount. */
+  onApi?: (api: {
+    feedExternal: (x: number, y: number, t: number, armed: boolean) => void;
+  }) => void;
 }
 
-export function ChordRing({ onPointer }: Props) {
+function latch(chordId: string): void {
+  if (getChord(chordId)) useAppStore.getState().setChord(chordId);
+}
+
+export function ChordRing({ controller, onPointer, onApi }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ringMode = useAppStore((s) => s.ringMode);
   const ringKey = useAppStore((s) => s.ringKey);
@@ -38,16 +51,29 @@ export function ChordRing({ onPointer }: Props) {
   const slots = useMemo(() => ringSlots(ringMode, ringKey), [ringMode, ringKey]);
   const segments = ringMode === "key" ? 7 : 12;
   const geoRef = useRef<RingGeometry>(defaultRingGeometry(segments));
-  const dwellRef = useRef<RingDwellState | null>(null);
   const cursor = useRef<{ x: number; y: number } | null>(null);
 
-  // Reseed dwell when the slot map changes; keep the selection when possible.
+  // Keep the shared controller's slot map in sync with mode/key switches,
+  // preserving the committed chord when it exists in the new map.
   useEffect(() => {
-    const prev = dwellRef.current?.committed;
-    const keep =
-      prev && slots.some((s) => s.chordId === prev.chordId) ? prev : slots[0]!;
-    dwellRef.current = createRingDwell(keep);
-  }, [slots]);
+    controller.setSlots(slots, useAppStore.getState().chordId);
+  }, [slots, controller]);
+
+  // External (hand) entry: same candidate -> feed -> latch path as the mouse.
+  useEffect(() => {
+    onApi?.({
+      feedExternal: (x, y, t, armed) => {
+        cursor.current = { x, y };
+        const cand = ringCandidate(x, y, armed, geoRef.current);
+        const latched = controller.feed(
+          cand as { segment: number; lane: RingLane } | null,
+          t,
+        );
+        if (latched) latch(latched.chordId);
+      },
+    });
+    return () => onApi?.({ feedExternal: () => {} });
+  }, [controller, onApi]);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -63,7 +89,7 @@ export function ChordRing({ onPointer }: Props) {
       }
       const geo = geometryForRect(r.width, r.height, segments);
       geoRef.current = geo;
-      const dwell = dwellRef.current;
+      const dwell = controller.state;
       const cur = useAppStore.getState().chordId;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.save();
@@ -144,24 +170,18 @@ export function ChordRing({ onPointer }: Props) {
           const y = (e.clientY - r.top) / r.height;
           cursor.current = { x, y };
           const cand = ringCandidate(x, y, true, geoRef.current);
-          const dwell = dwellRef.current;
-          if (!dwell) return;
-          const latched = updateRingDwell(dwell, cand, slots, performance.now(), RING_DEFAULTS);
+          const latched = controller.feed(cand, performance.now());
           if (latched && latched.chordId !== useAppStore.getState().chordId) {
-            const next: RingSelection = getChord(latched.chordId)
-              ? latched
-              : { ...latched, chordId: useAppStore.getState().chordId };
-            useAppStore.getState().setChord(next.chordId);
+            latch(latched.chordId);
           }
-          onPointer({
+          onPointer?.({
             id: "mouse", x, y, vx: 0, vy: 0, z: 0,
             armed: true, confidence: 1, tMono: performance.now(),
           });
         }}
         onPointerLeave={() => {
           cursor.current = null;
-          const dwell = dwellRef.current;
-          if (dwell) updateRingDwell(dwell, null, slots, performance.now(), RING_DEFAULTS);
+          controller.feed(null, performance.now());
         }}
       />
       <div className="pointer-events-none absolute left-3 top-2 text-sm text-muted">
