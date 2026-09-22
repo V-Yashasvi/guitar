@@ -18,6 +18,7 @@ import {
   isFist,
   isPinch,
   pickPoint,
+  ringPoint,
   type Landmark3D,
 } from "../tracking/landmarks";
 import type { TrackedHand } from "../tracking/protocol";
@@ -38,10 +39,19 @@ export const HAND_ADAPTER_DEFAULTS: HandAdapterConfig = {
   mapping: HAND_MAPPING_DEFAULTS,
 };
 
-function toObservation(h: TrackedHand, tMono: number): HandObservation | null {
+function toObservation(
+  h: TrackedHand,
+  tMono: number,
+  /** True when this hand will drive the RING: use the index fingertip. */
+  ringDriver: boolean,
+): HandObservation | null {
   const lm = h.points as Landmark3D[];
   if (lm.length < 21) return null;
-  const p = pickPoint(lm);
+  // The chord hand points with its index fingertip (aiming feels 1:1); the
+  // pick hand keeps the wrist/knuckle blend (a fingertip would swing wildly
+  // with the strum). ringPoint coexists with the fist gate: an extended index
+  // does not false-trigger isFist (3 of 4 fingers must curl).
+  const p = ringDriver ? ringPoint(lm) : pickPoint(lm);
   return {
     handedness: h.handedness,
     confidence: h.confidence,
@@ -73,7 +83,11 @@ export class HandPointerAdapter implements InputAdapter {
   push(hands: TrackedHand[], tMono: number): Pointer[] {
     const observations: HandObservation[] = [];
     for (const h of hands) {
-      const o = toObservation(h, tMono);
+      // The chord hand is the one whose *reported* side is "left" (swapHands
+      // only re-routes which panel it drives — the aiming hand is the same
+      // physical hand). Point with the index fingertip there.
+      const isChordHand = (h.handedness ?? "").toLowerCase().startsWith("left");
+      const o = toObservation(h, tMono, isChordHand);
       if (o) observations.push(o);
     }
     const pointers = mapHandsToPointers(observations, this.velMap, this.cfg.mapping);

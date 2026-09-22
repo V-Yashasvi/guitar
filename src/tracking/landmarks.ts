@@ -28,6 +28,18 @@ export function pickPoint(lm: readonly Landmark3D[]): { x: number; y: number } {
 }
 
 /**
+ * Ring-driver point: the index FINGERTIP. Used by the chord hand so pointing
+ * at a ring segment feels like touching it (the wrist blend sits ~1/3 of the
+ * hand away from where the user aims). Note: an extended index does NOT
+ * false-trigger isFist (3 of 4 fingers must curl), so pointing and the fist
+ * gate coexist.
+ */
+export function ringPoint(lm: readonly Landmark3D[]): { x: number; y: number } {
+  const t = lm[INDEX_TIP]!;
+  return { x: t.x, y: t.y };
+}
+
+/**
  * Palm-size depth proxy: |z| ~ 0 on the calibrated plane.
  * Calibrate once (open hand at rest over the panels); nearer/farther reads as
  * negative/positive. Without calibration the raw value still works as a
