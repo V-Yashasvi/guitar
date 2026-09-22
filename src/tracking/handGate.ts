@@ -2,10 +2,16 @@
  * Hand gate: when may a tracked hand make sound? (PLAN_V2 §5.4)
  *
  * The mouse is always armed. A hand in mid-air is not: reaching for water
- * must not strum. Four gates, escalating strictness; the UI exposes all four
- * and defaults to depthAndMargins.
+ * must not strum. Gates, escalating strictness:
+ *  - shapeDirection (default): hand SHAPE selects the stroke. Open palm
+ *    plays while moving DOWN (downstroke); fist plays while moving UP
+ *    (upstroke); a mismatched shape+direction, or a parked hand, is silent
+ *    repositioning. You can curl into a fist WHILE travelling back up —
+ *    the upstroke fires the moment the shape registers. No waiting.
+ *  - fistOpen: open hand plays any direction; fist is always silent.
+ *  - pinch / depthAndMargins / always / mouseButton.
  */
-import type { InputConfig } from "../domain/constants";
+import { GATE_VY_MIN, type InputConfig } from "../domain/constants";
 
 export interface GateSample {
   /** Depth proxy |z|: 0 = on the playing plane. */
@@ -13,6 +19,8 @@ export interface GateSample {
   /** Normalized position: margins near the frame edge disarm. */
   x: number;
   y: number;
+  /** Smoothed vertical speed, screen units/s, POSITIVE = downward. */
+  vy: number;
   /** Gesture flags from landmark analysis. */
   fist: boolean;
   pinch: boolean;
@@ -51,6 +59,19 @@ export function updateGate(
       // Open hand plays; making a fist moves silently.
       state.armed = !s.fist && s.confidence >= GATE_MIN_CONFIDENCE;
       return state.armed;
+    case "shapeDirection": {
+      // Shape selects the stroke: open = downstroke, fist = upstroke.
+      // The parked hand (|vy| below threshold) is silent — no drift plucks.
+      if (s.confidence < GATE_MIN_CONFIDENCE) {
+        state.armed = false;
+        return false;
+      }
+      const travelling = Math.abs(s.vy) >= GATE_VY_MIN;
+      state.armed =
+        travelling &&
+        (s.fist ? s.vy < 0 : s.vy > 0);
+      return state.armed;
+    }
     case "pinch":
       state.armed = s.pinch && s.confidence >= GATE_MIN_CONFIDENCE;
       return state.armed;

@@ -6,7 +6,7 @@ import { INPUT_DEFAULTS } from "../domain/constants";
 import { createGate, updateGate, type GateSample } from "./handGate";
 
 const BASE: GateSample = {
-  z: 0, x: 0.5, y: 0.5, fist: false, pinch: false, confidence: 0.9,
+  z: 0, x: 0.5, y: 0.5, vy: 0, fist: false, pinch: false, confidence: 0.9,
 };
 
 describe("updateGate", () => {
@@ -34,6 +34,42 @@ describe("updateGate", () => {
     const cfg = { ...INPUT_DEFAULTS, gate: "pinch" as const };
     expect(updateGate(g, { ...BASE, pinch: false }, cfg)).toBe(false);
     expect(updateGate(g, { ...BASE, pinch: true }, cfg)).toBe(true);
+  });
+
+  it("shapeDirection: open palm + moving down = downstroke armed", () => {
+    const g = createGate(false);
+    const cfg = { ...INPUT_DEFAULTS, gate: "shapeDirection" as const };
+    expect(updateGate(g, { ...BASE, fist: false, vy: 0.8 }, cfg)).toBe(true);
+  });
+
+  it("shapeDirection: fist + moving up = upstroke armed", () => {
+    const g = createGate(false);
+    const cfg = { ...INPUT_DEFAULTS, gate: "shapeDirection" as const };
+    expect(updateGate(g, { ...BASE, fist: true, vy: -0.8 }, cfg)).toBe(true);
+  });
+
+  it("shapeDirection: mismatched shape+direction is silent", () => {
+    const g = createGate(true);
+    const cfg = { ...INPUT_DEFAULTS, gate: "shapeDirection" as const };
+    // Open hand travelling UP: silent (this is the old forced-upstroke path).
+    expect(updateGate(g, { ...BASE, fist: false, vy: -0.8 }, cfg)).toBe(false);
+    // Fist travelling DOWN: silent too.
+    expect(updateGate(g, { ...BASE, fist: true, vy: 0.8 }, cfg)).toBe(false);
+  });
+
+  it("shapeDirection: a parked or drifting hand is silent", () => {
+    const g = createGate(true);
+    const cfg = { ...INPUT_DEFAULTS, gate: "shapeDirection" as const };
+    expect(updateGate(g, { ...BASE, fist: false, vy: 0.05 }, cfg)).toBe(false);
+    expect(updateGate(g, { ...BASE, fist: true, vy: 0 }, cfg)).toBe(false);
+  });
+
+  it("shapeDirection: low confidence disarms regardless", () => {
+    const g = createGate(true);
+    const cfg = { ...INPUT_DEFAULTS, gate: "shapeDirection" as const };
+    expect(
+      updateGate(g, { ...BASE, fist: false, vy: 0.8, confidence: 0.2 }, cfg),
+    ).toBe(false);
   });
 
   it("depthAndMargins: hysteresis on depth, hard cut on margins/confidence", () => {

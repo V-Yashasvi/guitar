@@ -67,8 +67,17 @@ export interface InputConfig {
   /**
    * Which gesture disarms the pointer (PLAN_V2 §5.4).
    * M0 supports "always" and "mouseButton"; hand gates arrive with M3.
+   * "shapeDirection": hand SHAPE selects the stroke — open palm plays moving
+   * DOWN (downstroke), fist plays moving UP (upstroke); mismatches and a
+   * still hand are silent. No waiting on the return path.
    */
-  gate: "always" | "mouseButton" | "depthAndMargins" | "fistOpen" | "pinch";
+  gate:
+    | "always"
+    | "mouseButton"
+    | "fistOpen"
+    | "shapeDirection"
+    | "pinch"
+    | "depthAndMargins";
   /** |z| inside this band counts as "on the playing plane". */
   depthBand: number;
   /** Arm below this |z|, disarm above the higher one (hysteresis). */
@@ -77,13 +86,22 @@ export interface InputConfig {
 }
 
 export const INPUT_DEFAULTS: InputConfig = {
-  // fistOpen: an open hand plays; making a fist lifts the pick, so the RETURN
-  // path of a strum is silent and down-down is possible (the #1 playability fix).
-  gate: "fistOpen",
+  // shapeDirection: hand SHAPE picks the stroke — open palm strums moving
+  // DOWN, fist strums moving UP; mismatches (and a parked hand) are silent.
+  // Removes the "fist, wait, move back" sequencing that felt laggy.
+  gate: "shapeDirection",
   depthBand: 0.35,
   armAt: 0.3,
   disarmAt: 0.4,
 };
+
+/**
+ * Minimum smoothed vertical speed (normalized screen units / second) for the
+ * shapeDirection gate to consider the hand "travelling". Below this the pick
+ * is parked (silent), which also stops slow drift from re-triggering a string.
+ * A medium strum is ~0.5–1.5/s; slow drift is ~0.05/s.
+ */
+export const GATE_VY_MIN = 0.12;
 
 /* ----------------------------------------------------------------- audio --- */
 

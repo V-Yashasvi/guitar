@@ -50,6 +50,7 @@ export function RingControls() {
         className="rounded-md border border-border bg-surface px-2 py-1 font-mono text-xs text-muted"
         title="When do hands make sound? fistOpen = open hand plays, fist moves silently"
       >
+        <option value="shapeDirection">gate: open↓ · fist↑ (shape picks stroke)</option>
         <option value="fistOpen">gate: open hand plays · fist silent</option>
         <option value="pinch">gate: pinch plays</option>
         <option value="depthAndMargins">gate: depth + margins</option>

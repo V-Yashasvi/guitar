@@ -89,6 +89,7 @@ export class HandPointerAdapter implements InputAdapter {
       );
       const armed = updateGate(rt.gate, {
         z: p.z, x: p.x, y: p.y,
+        vy: p.vy,
         fist: obs?.fist ?? false,
         pinch: obs?.pinch ?? false,
         confidence: p.confidence,
