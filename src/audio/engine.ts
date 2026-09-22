@@ -7,11 +7,22 @@
 import { Soundfont } from "smplr";
 import { AUDIO_DEFAULTS, type AudioConfig } from "../domain/constants";
 import { midiToNoteName } from "../domain/math";
+import { OPEN_STRING_MIDI } from "../domain/constants";
+import { STRING_COUNT } from "../domain/constants";
 import type { PluckEvent } from "../domain/types";
 export type AudioStatus = "idle" | "loading" | "ready" | "suspended" | "failed";
 export interface ScheduledNote {
   midi: number; atCtxSec: number; velocity: number; stringIndex: number;
 }
+/** Minimal handle to a started voice: smplr's StopFn — call with a time to damp early. */
+type StopHandle = (time?: number) => void;
+
+/** Palm-mute "chunk": short, low-velocity, percussive (§8.3). */
+function muteNoteFor(stringIndex: number): string {
+  return midiToNoteName(OPEN_STRING_MIDI[stringIndex] ?? 40);
+}
+export const PALM_MUTE_SEC = 0.07;
+export const PALM_MUTE_VELOCITY = 55;
 export class GuitarAudioEngine {
   private ctx: AudioContext | null = null;
   private instrument: Soundfont | null = null;
@@ -19,6 +30,8 @@ export class GuitarAudioEngine {
   private status: AudioStatus = "idle";
   private listeners = new Set<(s: AudioStatus) => void>();
   private detuneSeed = 1;
+  /** Per-string active voice handles — new plucks damp the previous one (§8.3). */
+  private voices: (StopHandle | null)[] = new Array(STRING_COUNT).fill(null);
   constructor(private readonly cfg: AudioConfig = AUDIO_DEFAULTS) {}
   getStatus(): AudioStatus { return this.status; }
   onStatus(l: (s: AudioStatus) => void): () => void {
@@ -50,6 +63,7 @@ export class GuitarAudioEngine {
       });
       await inst.load;
       this.instrument = inst;
+      this.voices = new Array(STRING_COUNT).fill(null);
       if (this.ctx.state === "suspended") await this.ctx.resume();
       this.setStatus("ready");
     } catch (err) {
@@ -70,17 +84,47 @@ export class GuitarAudioEngine {
     const offsetMs = (this.ctx.currentTime + this.cfg.lookaheadSec) * 1000 - oldest;
     const out: ScheduledNote[] = [];
     const nowSec = this.ctx.currentTime;
+    // Real-guitar behaviour: a new stroke physically sweeps through the
+    // strings — the pick/palm touching them cuts whatever was still ringing,
+    // even strings the new stroke does not re-pluck. Without this, an
+    // upstroke after a downstroke leaves a muddy blend of both chords.
+    const firstAt = Math.max((oldest + offsetMs) / 1000, nowSec + 0.001);
+    const plucked = new Set(plucks.map((p) => p.stringIndex));
+    for (let s = 0; s < STRING_COUNT; s++) {
+      if (plucked.has(s)) continue; // re-plucked strings are damped per-note below
+      const prev = this.voices[s];
+      if (prev && firstAt > nowSec + 0.001) {
+        try { prev(Math.max(firstAt - 0.012, nowSec + 0.001)); } catch { /* ended */ }
+        this.voices[s] = null;
+      }
+    }
     for (const p of plucks) {
       const midi = resolveMidi(p.stringIndex);
       const velocity = velocities(p);
       const at = Math.max((p.tCross + offsetMs) / 1000, nowSec + 0.001);
-      if (midi === null) {
-        this.instrument.start({ note: "E2", velocity: 60, time: at, duration: 0.06 });
+      const idx = p.stringIndex;
+      const isMute = midi === null;
+      // Real-guitar behaviour (§8.3): plucking a string stops whatever that
+      // string was still ringing. Damp the previous voice just before the new
+      // one starts, so an upstroke cuts the downstroke's tail.
+      const prev = this.voices[idx];
+      if (prev && at > nowSec + 0.001) {
+        try { prev(Math.max(at - 0.012, nowSec + 0.001)); } catch { /* already ended */ }
+        this.voices[idx] = null;
+      }
+      if (isMute) {
+        // Palm-mute "chunk": the string IS struck, briefly, dead.
+        this.voices[idx] = this.instrument.start({
+          note: muteNoteFor(idx), velocity: PALM_MUTE_VELOCITY,
+          time: at, duration: PALM_MUTE_SEC,
+        });
       } else {
         this.detuneSeed = (this.detuneSeed * 16807) % 2147483647;
-        this.instrument.start({ note: midiToNoteName(midi), velocity, time: at });
+        this.voices[idx] = this.instrument.start({
+          note: midiToNoteName(midi), velocity, time: at,
+        });
       }
-      out.push({ midi: midi ?? -1, atCtxSec: at, velocity, stringIndex: p.stringIndex });
+      out.push({ midi: midi ?? -1, atCtxSec: at, velocity, stringIndex: idx });
     }
     return out;
   }
