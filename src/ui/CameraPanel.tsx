@@ -94,8 +94,10 @@ export function SkeletonOverlay({ videoRef, hands, mirror, swapHands }: {
     const scale = Math.max(r.width / video.videoWidth, r.height / video.videoHeight);
     const offX = (r.width - video.videoWidth * scale) / 2;
     const offY = (r.height - video.videoHeight * scale) / 2;
-    const px = (x: number) =>
-      ((mirror ? x : 1 - x) * video.videoWidth) * scale + offX;
+    // The <video> is always CSS-mirrored (-scale-x-100) for a selfie view.
+    // MediaPipe x is unmirrored, so flip it here or skeletons land on the
+    // opposite hand. `mirror` is the instrument mapping, not this preview.
+    const px = (x: number) => ((1 - x) * video.videoWidth) * scale + offX;
     const py = (y: number) => (y * video.videoHeight) * scale + offY;
 
     for (const hand of hands) {
