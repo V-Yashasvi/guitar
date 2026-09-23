@@ -26,7 +26,7 @@ export const TAU = Math.PI * 2;
 export function geometryForRect(w: number, h: number, segments: number): RingGeometry {
   const base = defaultRingGeometry(segments);
   const aspect = w > 0 && h > 0 ? w / h : 1;
-  return { ...base, cx: 0.5, cy: 0.5, rOuter: Math.min(0.46, 0.46 * aspect) };
+  return { ...base, cx: 0.5, cy: 0.5, rOuter: Math.min(0.36, 0.36 * aspect) };
 }
 
 interface Props {

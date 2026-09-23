@@ -14,6 +14,7 @@ import { HAND_MAPPING_DEFAULTS } from "./tracking/handMapping";
 import type { Pointer, StringPanelLayout } from "./domain/types";
 import { MousePointerAdapter } from "./input/mouseAdapter";
 import { HandPointerAdapter } from "./input/handAdapter";
+import { pickPoint } from "./tracking/landmarks";
 import { useCameraTracking } from "./hooks/useCameraTracking";
 import { useAppStore } from "./store/useAppStore";
 import type { CameraStatus } from "./hooks/useCameraTracking";
@@ -72,6 +73,15 @@ export function App() {
   // Camera results -> hand adapter -> per-hand routing into the panels.
   useEffect(() => {
     const off = onResult((snap) => {
+      // Reach calibration: sample the camera-y range of both role points
+      // (palm for strumming, fingertip for the ring) while it runs.
+      const stReach = useAppStore.getState();
+      if (stReach.reachCalibrating) {
+        for (const h of snap.hands) {
+          stReach.feedReachSample(pickPoint(h.points).y);
+          stReach.feedReachSample(h.points[8]?.y ?? pickPoint(h.points).y);
+        }
+      }
       const pts = handAdapter.push(snap.hands, snap.tMono);
       let anyHand = false;
       let ringHandLive = false;
@@ -109,13 +119,16 @@ export function App() {
           ...HAND_MAPPING_DEFAULTS,
           mirrorX: s.mirrorHands,
           swapHands: s.swapHands,
+          reachYMin: s.reachYMin,
+          reachYMax: s.reachYMax,
+          ringGain: s.ringGain,
         },
       });
     });
     const s = useAppStore.getState();
     handAdapter.setConfig({
       input: { ...INPUT_DEFAULTS, gate: s.handGate },
-      mapping: { ...HAND_MAPPING_DEFAULTS, mirrorX: s.mirrorHands, swapHands: s.swapHands },
+      mapping: { ...HAND_MAPPING_DEFAULTS, mirrorX: s.mirrorHands, swapHands: s.swapHands, reachYMin: s.reachYMin, reachYMax: s.reachYMax, ringGain: s.ringGain },
     });
     return unsub;
   }, [handAdapter]);

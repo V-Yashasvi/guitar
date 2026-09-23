@@ -38,13 +38,31 @@ export interface HandMappingConfig {
   swapHands: boolean;
   /** Velocity smoothing factor 0..1 (higher = smoother, laggier). */
   velocityAlpha: number;
+  /**
+   * Reach calibration (M3): camera-space y range that maps onto the full
+   * panel. Default [0,1] = no remap; calibrated from a 3s strum so all six
+   * strings lie inside the frame the camera actually sees.
+   */
+  reachYMin: number;
+  reachYMax: number;
+  /**
+   * Ring-hand positional gain: small fingertip motion sweeps chord sectors.
+   * Store default 1.4; 1 = off (keeps tests/mouse inert). Strings hand never scaled.
+   */
+  ringGain: number;
 }
 
 export const HAND_MAPPING_DEFAULTS: HandMappingConfig = {
   mirrorX: true,
   swapHands: false,
   velocityAlpha: 0.35,
+  reachYMin: 0,
+  reachYMax: 1,
+  ringGain: 1, // App supplies the store default (1.4); 1 keeps tests/mouse inert
 };
+
+/** Ring cursor clamp: inside the shrunk ring (rOuter 0.36), above rInner 0.14. */
+export const RING_CLAMP_R = 0.34;
 
 interface VelState {
   x: number;
@@ -79,8 +97,21 @@ export function mapHandsToPointers(
     if (seen.has(role)) continue; // two "left" reports: keep the first
     seen.add(role);
 
-    const x = cfg.mirrorX ? 1 - h.x : h.x;
-    const y = h.y;
+    let x = cfg.mirrorX ? 1 - h.x : h.x;
+    // Reach remap: camera y -> the FULL panel span (calibrated range, default none).
+    const span = Math.max(cfg.reachYMax - cfg.reachYMin, 0.15);
+    let y = (h.y - cfg.reachYMin) / span;
+    y = y < 0 ? 0 : y > 1 ? 1 : y;
+    // Ring-hand gain: scale motion about the centre so chord sectors need less
+    // travel; clamp so the cursor can never fall outside the ring annulus.
+    if (role === "hand-left" && cfg.ringGain !== 1) {
+      const gx = (x - 0.5) * cfg.ringGain;
+      const gy = (y - 0.5) * cfg.ringGain;
+      const r = Math.hypot(gx, gy);
+      const k = r > RING_CLAMP_R ? RING_CLAMP_R / r : 1;
+      x = 0.5 + gx * k;
+      y = 0.5 + gy * k;
+    }
     const s = prev.get(role);
     const dt = s ? Math.max((h.tMono - s.t) / 1000, 1e-3) : 1e-3;
     const instVx = s ? (x - s.x) / dt : 0;

@@ -28,6 +28,10 @@ function freshCoach(patternId: string): CoachState {
   );
 }
 let coach: CoachState = freshCoach(DEFAULT_PATTERN_ID);
+
+/** Reach-calibration accumulator (mutated only while calibrating — not React state). */
+let calMin = 1;
+let calMax = 0;
 interface AppState {
   chordId: string;
   ringMode: RingMode;
@@ -71,6 +75,22 @@ interface AppState {
   setPatternId: (id: string) => void;
   /** Metronome tick (delivered at schedule time). */
   practiceStep: (abs: number, tPerfMs: number) => void;
+
+  /* ---- M3 reach calibration + ring gain (play-test feedback) ---- */
+  /** Camera-space y range mapped onto the full panel (default 0..1 = none). */
+  reachYMin: number;
+  reachYMax: number;
+  /** True while the 3s strum-and-record countdown runs. */
+  reachCalibrating: boolean;
+  /** Ring-hand motion gain: less hand travel per chord change (store default 1.4). */
+  ringGain: number;
+  startReachCal: () => void;
+  /** Hot-path sampler — mutates module vars, sets NO React state. */
+  feedReachSample: (y: number) => void;
+  finishReachCal: () => void;
+  cancelReachCal: () => void;
+  resetReach: () => void;
+  setRingGain: (g: number) => void;
 }
 export const useAppStore = create<AppState>((set, get) => ({
   chordId: DEFAULT_CHORD_ID,
@@ -85,6 +105,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   mirrorHands: true,
   swapHands: false,
   handGate: INPUT_DEFAULTS.gate,
+  reachYMin: 0,
+  reachYMax: 1,
+  reachCalibrating: false,
+  ringGain: 1.4,
   setChord: (id) => {
     requireChord(id);
     set({ chordId: id });
@@ -106,6 +130,33 @@ export const useAppStore = create<AppState>((set, get) => ({
   setMirrorHands: (mirrorHands) => set({ mirrorHands }),
   setSwapHands: (swapHands) => set({ swapHands }),
   setHandGate: (handGate) => set({ handGate }),
+  startReachCal: () => {
+    calMin = 1;
+    calMax = 0;
+    set({ reachCalibrating: true });
+  },
+  feedReachSample: (y) => {
+    if (!get().reachCalibrating) return;
+    if (y < calMin) calMin = y;
+    if (y > calMax) calMax = y;
+  },
+  finishReachCal: () => {
+    let lo = Math.max(0, calMin - 0.04);
+    let hi = Math.min(1, calMax + 0.04);
+    if (hi - lo < 0.18) {
+      // Hand barely moved during the countdown: keep a workable span.
+      if (lo + 0.18 <= 1) hi = lo + 0.18;
+      else lo = hi - 0.18;
+    }
+    set({ reachYMin: lo, reachYMax: hi, reachCalibrating: false });
+  },
+  cancelReachCal: () => set({ reachCalibrating: false }),
+  resetReach: () => {
+    calMin = 1;
+    calMax = 0;
+    set({ reachYMin: 0, reachYMax: 1, reachCalibrating: false });
+  },
+  setRingGain: (g) => set({ ringGain: Math.min(2.5, Math.max(1, g)) }),
   practiceRunning: false,
   practiceBpm: PRACTICE_DEFAULTS.defaultBpm,
   patternId: DEFAULT_PATTERN_ID,

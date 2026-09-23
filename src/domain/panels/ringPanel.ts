@@ -51,7 +51,7 @@ export function ringSlots(mode: RingMode, key: string): RingSelection[] {
 export function defaultRingGeometry(segments: number): RingGeometry {
   return {
     cx: 0.5, cy: 0.5,
-    rOuter: 0.46, rMid: 0.32, rInner: 0.18,
+    rOuter: 0.36, rMid: 0.25, rInner: 0.14,
     rDead: RING_DEFAULTS.deadZone,
     segments, rotation: 0,
   };

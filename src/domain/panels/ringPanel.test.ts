@@ -15,13 +15,17 @@ function pointAt(angleClockwiseFrom12: number, r: number) {
   return { x: GEO12.cx + dx, y: GEO12.cy - dy };
 }
 
+/** Radii derived from the geometry (never hardcoded — survives a ring resize). */
+const MAJOR_R = (GEO12.rMid + GEO12.rOuter) / 2; // centre of the outer lane
+const MINOR_R = (GEO12.rInner + GEO12.rMid) / 2; // centre of the inner lane
+
 describe("ringCandidate", () => {
   it("top-centre outer point is segment 0, major lane", () => {
-    expect(ringCandidate(0.5, 0.5 - 0.4, true, GEO12)).toEqual({ segment: 0, lane: 0 });
+    expect(ringCandidate(0.5, 0.5 - MAJOR_R, true, GEO12)).toEqual({ segment: 0, lane: 0 });
   });
 
   it("same angle inner radius is the minor lane", () => {
-    expect(ringCandidate(0.5, 0.5 - 0.25, true, GEO12)).toEqual({ segment: 0, lane: 1 });
+    expect(ringCandidate(0.5, 0.5 - MINOR_R, true, GEO12)).toEqual({ segment: 0, lane: 1 });
   });
 
   it("dead-zone hub and outside the ring return null", () => {
@@ -30,13 +34,13 @@ describe("ringCandidate", () => {
   });
 
   it("disarmed pointer never selects", () => {
-    expect(ringCandidate(0.5, 0.1, false, GEO12)).toBeNull();
+    expect(ringCandidate(0.5, 0.5 - MAJOR_R, false, GEO12)).toBeNull();
   });
 
   it("12 segments cover the full circle exactly once", () => {
     const seen = new Set<number>();
     for (let k = 0; k < 12; k++) {
-      const p = pointAt((k / 12) * Math.PI * 2, 0.4);
+      const p = pointAt((k / 12) * Math.PI * 2, MAJOR_R);
       const c = ringCandidate(p.x, p.y, true, GEO12);
       expect(c?.lane).toBe(0);
       seen.add(c!.segment);
@@ -46,16 +50,16 @@ describe("ringCandidate", () => {
 
   it("segment 0 is centred on 12 o'clock (boundary offset)", () => {
     const step = (Math.PI * 2) / 12;
-    const left = pointAt(-step * 0.49, 0.4);
-    const right = pointAt(step * 0.49, 0.4);
+    const left = pointAt(-step * 0.49, MAJOR_R);
+    const right = pointAt(step * 0.49, MAJOR_R);
     expect(ringCandidate(left.x, left.y, true, GEO12)?.segment).toBe(0);
     expect(ringCandidate(right.x, right.y, true, GEO12)?.segment).toBe(0);
-    const over = pointAt(step * 0.6, 0.4);
+    const over = pointAt(step * 0.6, MAJOR_R);
     expect(ringCandidate(over.x, over.y, true, GEO12)?.segment).toBe(1);
   });
 
   it("7-segment geometry also resolves deterministically", () => {
-    expect(ringCandidate(0.5, 0.5 - 0.4, true, GEO7)).toEqual({ segment: 0, lane: 0 });
+    expect(ringCandidate(0.5, 0.5 - MAJOR_R, true, GEO7)).toEqual({ segment: 0, lane: 0 });
   });
 });
 

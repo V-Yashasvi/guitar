@@ -69,3 +69,58 @@ describe("mapHandsToPointers", () => {
     expect(prev.size).toBe(0);
   });
 });
+
+describe("reach remap + ring gain (play-test: high camera, chord-switch travel)", () => {
+  it("reach calibration maps the camera range onto the full panel", () => {
+    const cfg = { ...HAND_MAPPING_DEFAULTS, reachYMin: 0.2, reachYMax: 0.6 };
+    const mid = mapHandsToPointers(
+      [obs({ handedness: "Right", x: 0.5, y: 0.4 })], new Map(), cfg,
+    );
+    expect(mid[0]!.y).toBeCloseTo(0.5); // centre of the calibrated range
+    const above = mapHandsToPointers(
+      [obs({ handedness: "Right", x: 0.5, y: 0.9 })], new Map(), cfg,
+    );
+    expect(above[0]!.y).toBe(1); // beyond the top still reaches the last string
+    const below = mapHandsToPointers(
+      [obs({ handedness: "Right", x: 0.5, y: 0.05 })], new Map(), cfg,
+    );
+    expect(below[0]!.y).toBe(0);
+  });
+
+  it("ring gain shrinks required travel about the centre", () => {
+    const cfg = { ...HAND_MAPPING_DEFAULTS, mirrorX: false, ringGain: 1.4 };
+    const near = mapHandsToPointers(
+      [obs({ handedness: "Left", x: 0.7, y: 0.5 })], new Map(), cfg,
+    );
+    expect(near[0]!.x).toBeCloseTo(0.5 + 0.2 * 1.4);
+    expect(near[0]!.y).toBeCloseTo(0.5);
+  });
+
+  it("clamps the ring cursor inside the annulus (never outside rOuter)", () => {
+    const cfg = { ...HAND_MAPPING_DEFAULTS, mirrorX: false, ringGain: 1.4 };
+    const far = mapHandsToPointers(
+      [obs({ handedness: "Left", x: 0.95, y: 0.5 })], new Map(), cfg,
+    );
+    // Raw scaled radius would be 0.63; must clamp to RING_CLAMP_R = 0.34.
+    expect(Math.hypot(far[0]!.x - 0.5, far[0]!.y - 0.5)).toBeCloseTo(0.34, 5);
+  });
+
+  it("gain preserves direction (sector under the cursor is unchanged)", () => {
+    const cfg = { ...HAND_MAPPING_DEFAULTS, mirrorX: false, ringGain: 1.4 };
+    const p = mapHandsToPointers(
+      [obs({ handedness: "Left", x: 0.6, y: 0.7 })], new Map(), cfg,
+    );
+    const before = Math.atan2(0.7 - 0.5, 0.6 - 0.5);
+    const after = Math.atan2(p[0]!.y - 0.5, p[0]!.x - 0.5);
+    expect(after).toBeCloseTo(before, 5);
+  });
+
+  it("ring gain never touches the strings hand", () => {
+    const cfg = { ...HAND_MAPPING_DEFAULTS, mirrorX: false, ringGain: 1.4 };
+    const p = mapHandsToPointers(
+      [obs({ handedness: "Right", x: 0.7, y: 0.5 })], new Map(), cfg,
+    );
+    expect(p[0]!.x).toBeCloseTo(0.7);
+  });
+});
+
