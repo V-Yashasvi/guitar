@@ -36,6 +36,7 @@ interface Props {
   /** App registers the external (hand) entry point once, on mount. */
   onApi?: (api: {
     feedExternal: (x: number, y: number, t: number, armed: boolean) => void;
+    clearExternal: () => void;
   }) => void;
 }
 
@@ -51,7 +52,7 @@ export function ChordRing({ controller, onPointer, onApi }: Props) {
   const slots = useMemo(() => ringSlots(ringMode, ringKey), [ringMode, ringKey]);
   const segments = ringMode === "key" ? 7 : 12;
   const geoRef = useRef<RingGeometry>(defaultRingGeometry(segments));
-  const cursor = useRef<{ x: number; y: number } | null>(null);
+  const cursor = useRef<{ x: number; y: number; hand?: boolean } | null>(null);
 
   // Keep the shared controller's slot map in sync with mode/key switches,
   // preserving the committed chord when it exists in the new map.
@@ -63,7 +64,7 @@ export function ChordRing({ controller, onPointer, onApi }: Props) {
   useEffect(() => {
     onApi?.({
       feedExternal: (x, y, t, armed) => {
-        cursor.current = { x, y };
+        cursor.current = { x, y, hand: true };
         const cand = ringCandidate(x, y, armed, geoRef.current);
         const latched = controller.feed(
           cand as { segment: number; lane: RingLane } | null,
@@ -71,8 +72,9 @@ export function ChordRing({ controller, onPointer, onApi }: Props) {
         );
         if (latched) latch(latched.chordId);
       },
+      clearExternal: () => { cursor.current = null; },
     });
-    return () => onApi?.({ feedExternal: () => {} });
+    return () => onApi?.({ feedExternal: () => {}, clearExternal: () => {} });
   }, [controller, onApi]);
 
   useEffect(() => {
@@ -147,10 +149,37 @@ export function ChordRing({ controller, onPointer, onApi }: Props) {
         ctx.stroke();
       }
       if (c) {
+        const px = c.x * w, py = c.y * h;
+        if (c.hand) {
+          // Always-on glowing crosshair: "your finger is HERE on the ring".
+          ctx.save();
+          ctx.strokeStyle = "rgba(34,211,238,0.35)";
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(0, py); ctx.lineTo(w, py);   // horizontal guide
+          ctx.moveTo(px, 0); ctx.lineTo(px, h);   // vertical guide
+          ctx.stroke();
+          ctx.setLineDash([]);
+          // Outer glow halo.
+          const halo = ctx.createRadialGradient(px, py, 0, px, py, 18);
+          halo.addColorStop(0, "rgba(34,211,238,0.55)");
+          halo.addColorStop(1, "rgba(34,211,238,0)");
+          ctx.fillStyle = halo;
+          ctx.beginPath(); ctx.arc(px, py, 18, 0, TAU); ctx.fill();
+          ctx.restore();
+        }
         ctx.beginPath();
-        ctx.arc(c.x * w, c.y * h, 6, 0, TAU);
+        ctx.arc(px, py, c.hand ? 7 : 6, 0, TAU);
         ctx.fillStyle = "#22d3ee";
         ctx.fill();
+        if (c.hand) {
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(px, py, 7, 0, TAU);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     };

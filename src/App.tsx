@@ -63,7 +63,7 @@ export function App() {
   const handAdapter = useMemo(() => new HandPointerAdapter(), []);
   const ringEl = useRef<HTMLDivElement | null>(null);
   const stringsEl = useRef<HTMLDivElement | null>(null);
-  const ringApi = useRef<{ feedExternal: (x: number, y: number, t: number, armed: boolean) => void } | null>(null);
+  const ringApi = useRef<{ feedExternal: (x: number, y: number, t: number, armed: boolean) => void; clearExternal: () => void } | null>(null);
   const stringsApi = useRef<{ setExternal: (p: { x: number; y: number; armed: boolean } | null) => void } | null>(null);
   const { videoRef, status: camStat, detail: camDetail, snapshot: camSnap, start: startCam, stop: stopCam, onResult } =
     useCameraTracking();
@@ -73,9 +73,11 @@ export function App() {
     const off = onResult((snap) => {
       const pts = handAdapter.push(snap.hands, snap.tMono);
       let anyHand = false;
+      let ringHandLive = false;
       for (const p of pts) {
         anyHand = true;
         if (p.id === "hand-left") {
+          ringHandLive = true;
           const loc = toLocal(p, ringEl.current);
           if (loc && ringApi.current) {
             ringApi.current.feedExternal(loc.x, loc.y, p.tMono, p.armed);
@@ -90,6 +92,7 @@ export function App() {
           }
         }
       }
+      if (!ringHandLive) ringApi.current?.clearExternal();
       if (!anyHand) stringsApi.current?.setExternal(null);
       instrument.idleFlush(snap.tMono);
     });
