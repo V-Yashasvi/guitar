@@ -6,7 +6,7 @@
  */
 import { INPUT_DEFAULTS, type InputConfig } from "../domain/constants";
 import type { Pointer, PointerSource } from "../domain/types";
-import { createGate, updateGate, type GateState } from "../tracking/handGate";
+import { createGate, updateGate, GATE_MIN_CONFIDENCE, type GateState } from "../tracking/handGate";
 import {
   HAND_MAPPING_DEFAULTS,
   mapHandsToPointers,
@@ -101,13 +101,21 @@ export class HandPointerAdapter implements InputAdapter {
         (p.id === "hand-left" && (o.handedness ?? "").toLowerCase().startsWith(this.cfg.mapping.swapHands ? "right" : "left")) ||
         (p.id === "hand-right" && (o.handedness ?? "").toLowerCase().startsWith(this.cfg.mapping.swapHands ? "left" : "right")),
       );
-      const armed = updateGate(rt.gate, {
-        z: p.z, x: p.x, y: p.y,
-        vy: p.vy,
-        fist: obs?.fist ?? false,
-        pinch: obs?.pinch ?? false,
-        confidence: p.confidence,
-      }, this.cfg.input);
+      // The shape/direction gate exists to stop ACCIDENTAL SOUND, so it only
+      // applies to the strings hand. The ring makes no sound: chord selection
+      // stays armed while tracking is confident — gating it here is what made
+      // the left hand "not respond" (a hovering hand is stationary, so the
+      // direction gate would disarm it before every dwell).
+      const isStringsRole = p.id === "hand-right";
+      const armed = isStringsRole
+        ? updateGate(rt.gate, {
+            z: p.z, x: p.x, y: p.y,
+            vy: p.vy,
+            fist: obs?.fist ?? false,
+            pinch: obs?.pinch ?? false,
+            confidence: p.confidence,
+          }, this.cfg.input)
+        : p.confidence >= GATE_MIN_CONFIDENCE;
       return { ...p, armed };
     });
     // Forget hands that vanished so a return starts fresh.
