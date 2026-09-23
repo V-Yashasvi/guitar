@@ -65,7 +65,7 @@ export function App() {
   const stringsEl = useRef<HTMLDivElement | null>(null);
   const ringApi = useRef<{ feedExternal: (x: number, y: number, t: number, armed: boolean) => void } | null>(null);
   const stringsApi = useRef<{ setExternal: (p: { x: number; y: number; armed: boolean } | null) => void } | null>(null);
-  const { videoRef, status: camStat, detail: camDetail, start: startCam, stop: stopCam, onResult } =
+  const { videoRef, status: camStat, detail: camDetail, snapshot: camSnap, start: startCam, stop: stopCam, onResult } =
     useCameraTracking();
 
   // Camera results -> hand adapter -> per-hand routing into the panels.
@@ -115,6 +115,8 @@ export function App() {
     });
     return unsub;
   }, [handAdapter]);
+  const mirrorHands = useAppStore((s) => s.mirrorHands);
+  const swapHands = useAppStore((s) => s.swapHands);
   const panelEl = useRef<HTMLDivElement>(null);
   // Mirror of the cursor for the canvas ghost dot. The adapter feeds the
   // instrument; the canvas only *displays* this mirror (never drives logic).
@@ -185,7 +187,13 @@ export function App() {
           />
         </div>
         <div className="flex min-h-0 flex-col gap-3">
-          <CameraPreview videoRef={videoRef} status={camStat} />
+          <CameraPreview
+            videoRef={videoRef}
+            status={camStat}
+            hands={camSnap.hands}
+            mirror={mirrorHands}
+            swapHands={swapHands}
+          />
           <div className="min-h-48 flex-1" ref={stringsEl}>
             <StringPanel
               layoutRef={layoutRef}
