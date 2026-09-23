@@ -20,6 +20,7 @@ import type { CameraStatus } from "./hooks/useCameraTracking";
 import { ChordRing } from "./ui/ChordRing";
 import { StringPanel } from "./ui/StringPanel";
 import { RingControls } from "./ui/RingControls";
+import { PatternPractice } from "./ui/PatternPractice";
 import { CameraControls, CameraPreview } from "./ui/CameraPanel";
 
 /** Map a viewport-normalized point into an element's local [0,1]² space. */
@@ -158,7 +159,7 @@ export function App() {
     <div className="flex h-full flex-col gap-3 p-4">
       <header className="flex items-center justify-between">
         <h1 className="text-lg font-semibold tracking-tight">
-          GhostFret <span className="text-sm font-normal text-muted">M1 · ring + strings</span>
+          GhostFret <span className="text-sm font-normal text-muted">M2 · ring + strings + practice</span>
         </h1>
         <div className="tnum text-xs text-muted">
           audio: <span className={status === "ready" ? "text-ok" : status === "failed" ? "text-err" : "text-warn"}>{status}</span>
@@ -175,6 +176,7 @@ export function App() {
       )}
       {error && <p className="text-sm text-err">{error}</p>}
       <RingControls />
+      <PatternPractice engine={audio} />
       <CameraControls
         status={camStat}
         detail={camDetail}

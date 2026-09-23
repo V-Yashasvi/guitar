@@ -827,6 +827,8 @@ Sequencing principle: **build the instrument before the input device.** Because 
 
 **Exit criteria:** you can play a strumming pattern in time and be scored on it — still with no camera. This is the milestone where it stops being a tech demo and becomes a practice tool.
 
+**Status (play-test):** built — transport (metronome, BPM ±/tap, count-in), 5 strum patterns, 4-verdict scoring, loop, live accuracy. Arpeggio/fingerpicking patterns deferred (type is ready for them).
+
 ### M3 — Hand tracking (3–4 days)
 * `HandPointerAdapter`: the MediaPipe worker from v1 §2.3 (unchanged), landmark → pointer, One-Euro smoothing on screen coordinates.
 * `handToScreen.ts`: mapping + the optional 4-corner reach calibration; z from the palm-size proxy; the playing-plane depth band.

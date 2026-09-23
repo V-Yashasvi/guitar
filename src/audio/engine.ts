@@ -72,6 +72,8 @@ export class GuitarAudioEngine {
     }
   }
   nowCtxSec(): number | null { return this.ctx ? this.ctx.currentTime : null; }
+  /** The live AudioContext (for the M2 metronome), or null until ensureReady. */
+  audioContext(): AudioContext | null { return this.ctx; }
   /** Schedule one stroke; returns notes for the UI trail ([] when not ready). */
   scheduleStroke(
     plucks: readonly PluckEvent[],
