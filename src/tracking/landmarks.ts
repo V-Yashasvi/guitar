@@ -87,12 +87,31 @@ export function isFist(lm: readonly Landmark3D[]): boolean {
   return curled >= 3;
 }
 
-/** Pinch when thumb tip and index tip touch (relative to palm size). */
-export function isPinch(lm: readonly Landmark3D[]): boolean {
+/**
+ * Pinch hysteresis: thumb tip ↔ index tip as a fraction of palm size.
+ * The gate ENGAGES the pinch at or below PINCH_ON and RELEASES only at or
+ * above PINCH_OFF — the band between holds the previous state, so motion
+ * blur mid-stroke cannot flicker the pick open/closed (that used to eat
+ * fast upstrokes). Thresholds sit below any relaxed open hand (~0.25–0.40
+ * palm: fingers held up are semi-curled, not splayed) and above genuine
+ * thumb-index contact (~0.02–0.15 palm). Same knife-edge class as the
+ * old isFist 0.55 threshold — measured from live play, fixed the same way.
+ */
+export const PINCH_ON = 0.18;
+export const PINCH_OFF = 0.26;
+
+/** Thumb-tip ↔ index-tip distance as a fraction of palm size (0 = touching). */
+export function pinchRatio(lm: readonly Landmark3D[]): number {
   const t = lm[THUMB_TIP]!;
   const i = lm[INDEX_TIP]!;
   const w = lm[WRIST]!;
   const m = lm[MIDDLE_MCP]!;
   const palm = Math.hypot(m.x - w.x, m.y - w.y);
-  return Math.hypot(t.x - i.x, t.y - i.y) < palm * 0.35;
+  if (palm <= 0) return Infinity;
+  return Math.hypot(t.x - i.x, t.y - i.y) / palm;
+}
+
+/** Pinch when thumb tip and index tip are clearly together. */
+export function isPinch(lm: readonly Landmark3D[]): boolean {
+  return pinchRatio(lm) <= PINCH_ON;
 }

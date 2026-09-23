@@ -15,6 +15,7 @@
  *  - depthAndMargins / always / mouseButton.
  */
 import { GATE_VY_MIN, type InputConfig } from "../domain/constants";
+import { PINCH_OFF, PINCH_ON } from "./landmarks";
 
 export interface GateSample {
   /** Depth proxy |z|: 0 = on the playing plane. */
@@ -27,6 +28,8 @@ export interface GateSample {
   /** Gesture flags from landmark analysis. */
   fist: boolean;
   pinch: boolean;
+  /** Thumb-index pinch ratio (pinchRatio) — hysteresis input, when available. */
+  pinchRatio?: number;
   /** Model confidence 0..1. */
   confidence: number;
   /** Mouse button held (only used by the mouseButton gate). */
@@ -35,16 +38,30 @@ export interface GateSample {
 
 export interface GateState {
   armed: boolean;
+  /** Pinch hysteresis state: engages ≤PINCH_ON, releases ≥PINCH_OFF. */
+  pinchHeld: boolean;
+  /** Speed hysteresis: engages ≥GATE_VY_MIN, releases ≤GATE_VY_MIN_OFF. */
+  moving: boolean;
 }
 
 export function createGate(armed = true): GateState {
-  return { armed };
+  // pinchHeld/moving start false: a hand must ACTIVELY pinch and get moving
+  // to arm — an ambiguous first frame can never open the gate by itself.
+  return { armed, pinchHeld: false, moving: false };
 }
 
 /** Fraction of the frame edge that counts as "margin" (disarmed). */
 export const GATE_MARGIN = 0.06;
 /** Minimum model confidence to stay armed. */
 export const GATE_MIN_CONFIDENCE = 0.4;
+/**
+ * Speed-hysteresis release (the floor is GATE_VY_MIN): once travelling, the
+ * pick STAYS armed until the hand nearly stops. At the pendulum's reversal
+ * raw |vy| passes through ~0 — with a single hard floor that deafened the
+ * first (bottom) strings of every upstroke; the band keeps the stroke alive
+ * through the turn while a genuinely parked hand still goes silent.
+ */
+export const GATE_VY_MIN_OFF = 0.05;
 
 export function updateGate(
   state: GateState,
@@ -78,12 +95,26 @@ export function updateGate(
     case "pinch": {
       // "Hold the pick": one static pose for BOTH directions — direction
       // comes from the crossing, not the shape. Open = lift the pick
-      // (silent wind-up); a parked/pinched-but-still hand is silent too
-      // (no drift plucks while the pick rests on a string).
+      // (silent wind-up). BOTH discriminators are hysteretic so nothing
+      // flickers mid-stroke:
+      //  - pinch engages ≤PINCH_ON / releases ≥PINCH_OFF (motion blur near
+      //    the old hard 0.35 line was eating fast upstrokes, and relaxed
+      //    open hands straddling it strummed unasked);
+      //  - speed engages ≥GATE_VY_MIN / releases ≤GATE_VY_MIN_OFF (the pick
+      //    rides through the reversal dip; a parked hand stays silent).
+      if (typeof s.pinchRatio === "number") {
+        if (!state.pinchHeld && s.pinchRatio <= PINCH_ON) state.pinchHeld = true;
+        else if (state.pinchHeld && s.pinchRatio >= PINCH_OFF) state.pinchHeld = false;
+      } else {
+        state.pinchHeld = s.pinch; // legacy boolean-only samples
+      }
+      const speed = Math.abs(s.vy);
+      if (!state.moving && speed >= GATE_VY_MIN) state.moving = true;
+      else if (state.moving && speed <= GATE_VY_MIN_OFF) state.moving = false;
       state.armed =
-        s.pinch &&
-        s.confidence >= GATE_MIN_CONFIDENCE &&
-        Math.abs(s.vy) >= GATE_VY_MIN;
+        state.pinchHeld &&
+        state.moving &&
+        s.confidence >= GATE_MIN_CONFIDENCE;
       return state.armed;
     }
     case "depthAndMargins": {

@@ -44,6 +44,32 @@ describe("updateGate", () => {
     expect(updateGate(g, { ...BASE, pinch: true, vy: 0.8, confidence: 0.2 }, cfg)).toBe(false);
   });
 
+  it("pinch RATIO hysteresis: open never arms; the band holds once armed/released", () => {
+    const cfg = { ...INPUT_DEFAULTS, gate: "pinch" as const };
+    const g = createGate(false);
+    const S = (r: number): GateSample => ({
+      ...BASE, pinchRatio: r, pinch: r <= 0.18, vy: 0.5,
+    });
+    expect(updateGate(g, S(0.3), cfg)).toBe(false);  // relaxed open hand: no arm
+    expect(updateGate(g, S(0.22), cfg)).toBe(false); // ambiguous, was off: stays off
+    expect(updateGate(g, S(0.1), cfg)).toBe(true);   // real pinch: arms
+    expect(updateGate(g, S(0.22), cfg)).toBe(true);  // band, was on: HOLDS (no flicker)
+    expect(updateGate(g, S(0.3), cfg)).toBe(false);  // clearly open: releases
+  });
+
+  it("speed hysteresis keeps the pick armed through the reversal dip", () => {
+    const cfg = { ...INPUT_DEFAULTS, gate: "pinch" as const };
+    const g = createGate(false);
+    const S = (vy: number): GateSample => ({
+      ...BASE, pinchRatio: 0.05, pinch: true, vy,
+    });
+    expect(updateGate(g, S(0.8), cfg)).toBe(true);   // strumming
+    expect(updateGate(g, S(0.08), cfg)).toBe(true);  // |vy| dips in band: HOLDS
+    expect(updateGate(g, S(0.03), cfg)).toBe(false); // parked: silent
+    expect(updateGate(g, S(0.08), cfg)).toBe(false); // slow creep from off: silent
+    expect(updateGate(g, S(0.3), cfg)).toBe(true);   // next strum re-arms
+  });
+
   it("shapeDirection: open palm + moving down = downstroke armed", () => {
     const g = createGate(false);
     const cfg = { ...INPUT_DEFAULTS, gate: "shapeDirection" as const };

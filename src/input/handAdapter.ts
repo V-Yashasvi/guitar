@@ -17,6 +17,7 @@ import {
   depthFromPalm,
   isFist,
   isPinch,
+  pinchRatio,
   pickPoint,
   ringPoint,
   type Landmark3D,
@@ -59,6 +60,7 @@ function toObservation(
     z: depthFromPalm(lm, null),
     fist: isFist(lm),
     pinch: isPinch(lm),
+    pinchRatio: pinchRatio(lm),
     tMono,
   };
 }
@@ -113,6 +115,7 @@ export class HandPointerAdapter implements InputAdapter {
             vy: p.vy,
             fist: obs?.fist ?? false,
             pinch: obs?.pinch ?? false,
+            pinchRatio: obs?.pinchRatio,
             confidence: p.confidence,
           }, this.cfg.input)
         : p.confidence >= GATE_MIN_CONFIDENCE;

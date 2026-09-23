@@ -25,6 +25,8 @@ export interface HandObservation {
   fist: boolean;
   /** True when thumb+index are pinched (used by the pinch gate). */
   pinch: boolean;
+  /** Thumb-index pinch ratio — hysteresis input for the pinch gate. */
+  pinchRatio?: number;
   /** Monotonic timestamp in ms (performance.now() domain). */
   tMono: number;
 }
