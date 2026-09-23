@@ -183,11 +183,13 @@ export function App() {
       />
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="flex min-h-0 flex-col gap-3">
-          <ChordRing
-            controller={ringController}
-            onApi={(api) => { ringApi.current = api; }}
-            onPointer={(p) => { instrument.idleFlush(p.tMono); }}
-          />
+          <div className="min-h-48 flex-1" ref={ringEl}>
+            <ChordRing
+              controller={ringController}
+              onApi={(api) => { ringApi.current = api; }}
+              onPointer={(p) => { instrument.idleFlush(p.tMono); }}
+            />
+          </div>
         </div>
         <div className="flex min-h-0 flex-col gap-3">
           <CameraPreview
@@ -207,6 +209,7 @@ export function App() {
         </div>
       </div>
       <footer className="tnum text-xs text-muted">
+        hands tracked: {camSnap.hands.length}{camStat === "ready" ? "" : " (camera off)"} ·{" "}
         {lastStroke
           ? `last: ${lastStroke.direction} · ${lastStroke.stringSpan} string${lastStroke.stringSpan === 1 ? "" : "s"} · vel ${lastStroke.velocity}`
           : "move across the lines to play — no camera needed yet"}
