@@ -890,7 +890,7 @@ New risks (v1's R1/R3/R4 — chord-shape ambiguity, strum false-positives, and r
 |---|---|---|---|
 | **D-V2-1** | **String order** | (a) Player's view — low E at top, so hand-down = downstroke. (b) Tab order — low E at bottom, matching standard tab. | **(a)**, with a toggle and a mirrored-tab option. Physical intuition beats reading convention for a first-time player; every string is labelled either way. |
 | **D-V2-2** | **Ring coverage** | ① 7 key-relative diatonic segments (change key to reach other chords). ② 12 chromatic segments × 2 lanes (all 24 chords at once). ③ Hybrid, user-switchable. | **③ Hybrid**: implement the generic N-segment ring, default to **①** for beginners, expose **②** in Settings. Nearly free given the generic data structure. |
-| **D-V2-3** | **Default arming gate** | (a) Depth band + dead zones. (b) Open hand armed / fist disarmed. (c) Pinch as pick. (d) Always armed. | **(a) at launch; add (b) after the first user test.** (a) asks nothing of the user; (b) is the most robust per prior art; expose all four in Settings. |
+| **D-V2-3** | **Default arming gate** | (a) Depth band + dead zones. (b) Open hand armed / fist disarmed. (c) Pinch as pick. (d) Always armed. | **RESOLVED by play-test: (c) pinch as pick.** A gate whose pose must TOGGLE twice per strum cycle ((b) and its `shapeDirection` variant) drops strokes — 60–120 ms webcam latency cannot track a shape change every ~250 ms at tempo. Pinch is ONE static pose while playing; direction comes from the crossing. Expose all options in Settings. |
 | **D-V2-4** | **Major/minor encoding** | (a) Radial lanes — outer = major, inner = minor (**rotation-invariant**). (b) Vertical offset within the slice, per the original sketch. | **(a)** — (b) inverts at the bottom of the ring (§6.3). Labelled arcs make (a) unambiguous. |
 | **D-V2-5** | **Hand roles** | (a) Fixed: left = ring, right = strings. (b) By screen half. (c) User-assigned. | **(b) by screen half**, with a swap toggle — automatically correct for left-handed users and robust when only one hand is visible. |
 | **D-V2-6** | **The "pick point"** | (a) Fixed blend of wrist + index MCP. (b) Index fingertip. (c) Palm centre. | **(a)** — most stable, and stability is what prevents phantom crossings (R3). Offer (b) for precision users, but never auto-switch between them. |
@@ -928,7 +928,7 @@ export const STRING_PANEL_DEFAULTS = {
 } as const;
 
 export const INPUT_DEFAULTS = {
-  gate: "depthAndMargins",   // "depthAndMargins" | "fistOpen" | "pinch" | "always"
+  gate: "pinch",             // "pinch" | "shapeDirection" | "fistOpen" | "depthAndMargins" | "always"
   depthBand: 0.35,           // |z| inside this = armed (z from the palm-size proxy)
   depthArmAt: 0.30,
   depthDisarmAt: 0.40,       // hysteresis

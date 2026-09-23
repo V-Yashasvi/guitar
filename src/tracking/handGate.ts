@@ -2,14 +2,17 @@
  * Hand gate: when may a tracked hand make sound? (PLAN_V2 §5.4)
  *
  * The mouse is always armed. A hand in mid-air is not: reaching for water
- * must not strum. Gates, escalating strictness:
- *  - shapeDirection (default): hand SHAPE selects the stroke. Open palm
- *    plays while moving DOWN (downstroke); fist plays while moving UP
- *    (upstroke); a mismatched shape+direction, or a parked hand, is silent
- *    repositioning. You can curl into a fist WHILE travelling back up —
- *    the upstroke fires the moment the shape registers. No waiting.
+ * must not strum. Gates:
+ *  - pinch (default): "hold the pick" — thumb+index together arms BOTH
+ *    directions (the stroke direction comes from the crossing itself);
+ *    open the hand to wind up silently. ONE static pose while playing.
+ *    shapeDirection needed a shape TOGGLE twice per strum cycle, which
+ *    ~60-120ms latency at 30fps cannot track — strokes dropped at tempo.
+ *  - shapeDirection: hand SHAPE selects the stroke. Open palm plays while
+ *    moving DOWN (downstroke); fist plays while moving UP (upstroke); a
+ *    mismatched shape+direction, or a parked hand, is silent.
  *  - fistOpen: open hand plays any direction; fist is always silent.
- *  - pinch / depthAndMargins / always / mouseButton.
+ *  - depthAndMargins / always / mouseButton.
  */
 import { GATE_VY_MIN, type InputConfig } from "../domain/constants";
 
@@ -72,9 +75,17 @@ export function updateGate(
         (s.fist ? s.vy < 0 : s.vy > 0);
       return state.armed;
     }
-    case "pinch":
-      state.armed = s.pinch && s.confidence >= GATE_MIN_CONFIDENCE;
+    case "pinch": {
+      // "Hold the pick": one static pose for BOTH directions — direction
+      // comes from the crossing, not the shape. Open = lift the pick
+      // (silent wind-up); a parked/pinched-but-still hand is silent too
+      // (no drift plucks while the pick rests on a string).
+      state.armed =
+        s.pinch &&
+        s.confidence >= GATE_MIN_CONFIDENCE &&
+        Math.abs(s.vy) >= GATE_VY_MIN;
       return state.armed;
+    }
     case "depthAndMargins": {
       const inMargin =
         s.x < GATE_MARGIN || s.x > 1 - GATE_MARGIN ||

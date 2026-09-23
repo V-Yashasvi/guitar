@@ -66,10 +66,13 @@ export const STRING_PANEL_DEFAULTS: StringPanelConfig = {
 export interface InputConfig {
   /**
    * Which gesture disarms the pointer (PLAN_V2 §5.4).
-   * M0 supports "always" and "mouseButton"; hand gates arrive with M3.
+   * "pinch" (default): thumb+index = "holding the pick" — armed for BOTH
+   * directions (stroke direction comes from the crossing itself); open the
+   * hand to wind up silently. One STATIC pose while playing.
    * "shapeDirection": hand SHAPE selects the stroke — open palm plays moving
    * DOWN (downstroke), fist plays moving UP (upstroke); mismatches and a
-   * still hand are silent. No waiting on the return path.
+   * still hand are silent. Requires a shape TOGGLE twice per strum cycle,
+   * which webcam latency cannot track at tempo — kept as an option.
    */
   gate:
     | "always"
@@ -86,19 +89,21 @@ export interface InputConfig {
 }
 
 export const INPUT_DEFAULTS: InputConfig = {
-  // shapeDirection: hand SHAPE picks the stroke — open palm strums moving
-  // DOWN, fist strums moving UP; mismatches (and a parked hand) are silent.
-  // Removes the "fist, wait, move back" sequencing that felt laggy.
-  gate: "shapeDirection",
+  // pinch = "hold the pick": thumb+index together arms BOTH directions —
+  // stroke direction comes from the crossing, so the hand holds ONE static
+  // shape while playing. Open the hand = lift the pick = silent wind-up.
+  // (shapeDirection needed a shape toggle twice per cycle: ~60-120ms webcam
+  // latency at 30fps drops strokes at tempo — play-test rejected it.)
+  gate: "pinch",
   depthBand: 0.35,
   armAt: 0.3,
   disarmAt: 0.4,
 };
 
 /**
- * Minimum smoothed vertical speed (normalized screen units / second) for the
- * shapeDirection gate to consider the hand "travelling". Below this the pick
- * is parked (silent), which also stops slow drift from re-triggering a string.
+ * Minimum smoothed vertical speed (normalized screen units / second) for a
+ * gate to consider the hand "travelling". Below this the pick is parked
+ * (silent), which also stops slow drift from re-triggering a string.
  * A medium strum is ~0.5–1.5/s; slow drift is ~0.05/s.
  */
 export const GATE_VY_MIN = 0.12;

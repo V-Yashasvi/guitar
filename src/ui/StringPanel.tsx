@@ -151,7 +151,15 @@ export function StringPanel({ onCursor, layoutRef, onApi }: Props) {
         if (!e.armed) {
           ctx.fillStyle = "#6b7c8e";
           ctx.font = "10px ui-monospace, monospace";
-          ctx.fillText("silent (gate)", px + 12, py - 8);
+          // Say WHY it's silent, for the current gate — instructional, not generic.
+          const gate = useAppStore.getState().handGate;
+          ctx.fillText(
+            gate === "pinch" ? "pinch to play" :
+            gate === "shapeDirection" ? "open↓ fist↑" :
+            gate === "fistOpen" ? "open hand plays" :
+            "silent (gate)",
+            px + 12, py - 8,
+          );
         }
       }
       const c = cursor.current;

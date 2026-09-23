@@ -29,11 +29,19 @@ describe("updateGate", () => {
     expect(updateGate(g, { ...BASE, fist: false }, cfg)).toBe(true);
   });
 
-  it("pinch: only pinched plays", () => {
-    const g = createGate(false);
+  it("pinch (default): pinched + travelling plays BOTH directions", () => {
+    expect(INPUT_DEFAULTS.gate).toBe("pinch"); // hold-the-pick is default
     const cfg = { ...INPUT_DEFAULTS, gate: "pinch" as const };
-    expect(updateGate(g, { ...BASE, pinch: false }, cfg)).toBe(false);
-    expect(updateGate(g, { ...BASE, pinch: true }, cfg)).toBe(true);
+    expect(updateGate(createGate(false), { ...BASE, pinch: true, vy: 0.8 }, cfg)).toBe(true);
+    expect(updateGate(createGate(false), { ...BASE, pinch: true, vy: -0.8 }, cfg)).toBe(true);
+  });
+
+  it("pinch: open hand, parked hand, or low confidence is silent", () => {
+    const g = createGate(true);
+    const cfg = { ...INPUT_DEFAULTS, gate: "pinch" as const };
+    expect(updateGate(g, { ...BASE, pinch: false, vy: 0.8 }, cfg)).toBe(false);
+    expect(updateGate(g, { ...BASE, pinch: true, vy: 0.03 }, cfg)).toBe(false);
+    expect(updateGate(g, { ...BASE, pinch: true, vy: 0.8, confidence: 0.2 }, cfg)).toBe(false);
   });
 
   it("shapeDirection: open palm + moving down = downstroke armed", () => {
