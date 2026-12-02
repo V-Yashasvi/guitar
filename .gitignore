@@ -1,0 +1,14 @@
+# deps
+node_modules/
+# build
+dist/
+dist-ssr/
+# logs / editor
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+# local env
+.env
+.env.local
+

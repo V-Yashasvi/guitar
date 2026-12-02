@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+/* App design tokens. */
+@theme {
+  --color-bg: #0b0d10;
+  --color-surface: #14181d;
+  --color-surface-2: #1b2027;
+  --color-border: #232a32;
+  --color-text: #e8eaed;
+  --color-muted: #9aa4b2;
+
+  /* State triad — colour always means something, never decoration. */
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-err: #f87171;
+  --color-idle: #4b5563;
+
+  --color-accent: #f59e0b;
+  --color-hand: #22d3ee;
+
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: system-ui, -apple-system, "Segoe UI", Inter, sans-serif;
+  /* Nothing here should feel like a document — it is an instrument. */
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Numbers that change 30x/second must not jitter: tabular figures everywhere. */
+.tnum {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
