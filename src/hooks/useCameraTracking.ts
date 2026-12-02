@@ -1,5 +1,5 @@
 /**
- * Camera tracking (M3) — MAIN-THREAD Hand Landmarker.
+ * Camera-based MediaPipe hand tracking on the main thread.
  *
  * History: this first shipped as a module worker, but MediaPipe's loader
  * defines its WASM factory via `importScripts`, which does not exist in
@@ -28,7 +28,6 @@ export type CameraStatus =
 export interface TrackingSnapshot {
   hands: TrackedHand[];
   tMono: number;
-  inferMs: number;
 }
 
 interface Options {
@@ -58,7 +57,6 @@ export function useCameraTracking(opts: Options = {}) {
   const lastSentRef = useRef(0);
   const [status, setStatus] = useState<CameraStatus>("off");
   const [detail, setDetail] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<TrackingSnapshot>({ hands: [], tMono: 0, inferMs: 0 });
   const onResultRef = useRef<((s: TrackingSnapshot) => void) | null>(null);
   const onResult = useCallback((cb: (s: TrackingSnapshot) => void) => {
     onResultRef.current = cb;
@@ -77,7 +75,6 @@ export function useCameraTracking(opts: Options = {}) {
     lastVideoTimeRef.current = -1;
     setStatus("off");
     setDetail(null);
-    setSnapshot({ hands: [], tMono: 0, inferMs: 0 });
   }, []);
 
   const start = useCallback(async () => {
@@ -150,16 +147,13 @@ export function useCameraTracking(opts: Options = {}) {
         if (ts <= lastTsRef.current) ts = lastTsRef.current + 1;
         lastTsRef.current = ts;
         try {
-          const t0 = performance.now();
           const res = lm.detectForVideo(v, ts);
-          const inferMs = performance.now() - t0;
           const hands: TrackedHand[] = (res.landmarks ?? []).map((points, i) => ({
             handedness: res.handedness?.[i]?.[0]?.categoryName,
             confidence: res.handedness?.[i]?.[0]?.score ?? 0,
             points: points.map((p) => ({ x: p.x, y: p.y, z: p.z ?? 0 })),
           }));
-          const snap: TrackingSnapshot = { hands, tMono: now, inferMs };
-          setSnapshot(snap);
+          const snap: TrackingSnapshot = { hands, tMono: now };
           onResultRef.current?.(snap);
         } catch (err) {
           // A bad frame must never kill the loop — note it and move on.
@@ -184,6 +178,6 @@ export function useCameraTracking(opts: Options = {}) {
     streamRef.current?.getTracks().forEach((t) => t.stop());
   }, []);
 
-  return { videoRef, status, detail, snapshot, start, stop, onResult };
+  return { videoRef, status, detail, start, stop, onResult };
 }
 export type { TrackedHand };

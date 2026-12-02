@@ -1,6 +1,4 @@
-/**
- * Gate tests (M3): every gate arms/disarms exactly when it should.
- */
+/** Verify gesture gates arm and disarm as expected. */
 import { describe, expect, it } from "vitest";
 import { INPUT_DEFAULTS } from "../domain/constants";
 import { createGate, updateGate, type GateSample } from "./handGate";
@@ -9,7 +7,77 @@ const BASE: GateSample = {
   z: 0, x: 0.5, y: 0.5, vy: 0, fist: false, pinch: false, confidence: 0.9,
 };
 
+describe("fingerStrum gate: POSE selects the stroke", () => {
+  const cfg = { ...INPUT_DEFAULTS, gate: "fingerStrum" as const };
+
+  it("fist with ONLY the index out is a DOWNSTROKE and is armed", () => {
+    // The player's actual pose. Must play, and must be recognised as "down".
+    expect(updateGate(createGate(false), { ...BASE, strumPose: "down" }, cfg)).toBe(true);
+  });
+
+  it("fist with ONLY the thumb out is an UPSTROKE and is armed", () => {
+    expect(updateGate(createGate(false), { ...BASE, strumPose: "up" }, cfg)).toBe(true);
+  });
+
+  it("any other shape is silent — a relaxed open hand cannot play", () => {
+    // The whole point of pose-selecting: reaching for water must not sound a note.
+    expect(updateGate(createGate(true), { ...BASE, strumPose: "none" }, cfg)).toBe(false);
+  });
+
+  it("a CLOSED hand is NOT treated as a fist-silencer (the original bug)", () => {
+    // isFist() calls a fist+index-out hand a "fist", because 3 fingers are
+    // curled. Gating on `fist` therefore silenced BOTH strum poses and the
+    // fingers were never read. The pose must win over the fist flag.
+    expect(updateGate(createGate(true), { ...BASE, strumPose: "down", fist: true }, cfg)).toBe(true);
+    expect(updateGate(createGate(true), { ...BASE, strumPose: "up", fist: true }, cfg)).toBe(true);
+  });
+
+  it("does not require a pinch", () => {
+    expect(updateGate(createGate(false), { ...BASE, strumPose: "down", pinch: false, pinchRatio: 0.9 }, cfg)).toBe(true);
+  });
+
+  it("low confidence still disarms", () => {
+    expect(updateGate(createGate(true), { ...BASE, strumPose: "down", confidence: 0.2 }, cfg)).toBe(false);
+  });
+
+  it("the pose decides the stroke, not the direction of travel", () => {
+    // A downstroke pose swept slightly upward is STILL a downstroke — movement
+    // must not override the pose the player is holding.
+    expect(updateGate(createGate(false), { ...BASE, strumPose: "down", vy: -0.9 }, cfg)).toBe(true);
+    expect(updateGate(createGate(false), { ...BASE, strumPose: "up", vy: 0.9 }, cfg)).toBe(true);
+  });
+});
+
+describe("sweepStrum gate: open = down, fist = up, complete strokes only", () => {
+  const cfg = { ...INPUT_DEFAULTS, gate: "sweepStrum" as const };
+
+  it("is armed only while a synthesized stroke is running", () => {
+    expect(updateGate(createGate(false), { ...BASE, sweeping: true }, cfg)).toBe(true);
+    expect(updateGate(createGate(true), { ...BASE, sweeping: false }, cfg)).toBe(false);
+  });
+
+  it("a still hand is silent — a held open hand must not drone", () => {
+    // This is the whole point of gating on `sweeping`: the shape alone never
+    // makes sound, so resting your hand open by the camera is harmless.
+    expect(updateGate(createGate(false), { ...BASE, sweeping: false, fist: false }, cfg)).toBe(false);
+  });
+
+  it("a fist is the UP pose here, so it is NOT a silencer", () => {
+    // Testing `fist` to disarm — correct for every other gate — would silence
+    // half this instrument.
+    expect(updateGate(createGate(false), { ...BASE, sweeping: true, fist: true }, cfg)).toBe(true);
+  });
+
+  it("low confidence still disarms mid-stroke", () => {
+    expect(updateGate(createGate(true), { ...BASE, sweeping: true, confidence: 0.2 }, cfg)).toBe(false);
+  });
+});
+
 describe("updateGate", () => {
+  it("shapeDirection is the default gate", () => {
+    expect(INPUT_DEFAULTS.gate).toBe("shapeDirection");
+  });
+
   it("always is always armed", () => {
     const g = createGate(false);
     expect(updateGate(g, BASE, { ...INPUT_DEFAULTS, gate: "always" })).toBe(true);
@@ -29,8 +97,7 @@ describe("updateGate", () => {
     expect(updateGate(g, { ...BASE, fist: false }, cfg)).toBe(true);
   });
 
-  it("pinch (default): pinched + travelling plays BOTH directions", () => {
-    expect(INPUT_DEFAULTS.gate).toBe("pinch"); // hold-the-pick is default
+  it("pinch: pinched + travelling plays BOTH directions", () => {
     const cfg = { ...INPUT_DEFAULTS, gate: "pinch" as const };
     expect(updateGate(createGate(false), { ...BASE, pinch: true, vy: 0.8 }, cfg)).toBe(true);
     expect(updateGate(createGate(false), { ...BASE, pinch: true, vy: -0.8 }, cfg)).toBe(true);

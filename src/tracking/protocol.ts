@@ -1,8 +1,4 @@
-/**
- * Tracking data types (M3). Originally a worker protocol; tracking now runs
- * on the main thread (see useCameraTracking for why). The plain-data shapes
- * are kept as the shared contract between the tracker and the hand adapter.
- */
+/** Plain-data contract shared by the camera tracker and hand adapter. */
 
 /** One hand's worth of landmarks, as plain arrays. */
 export interface TrackedHand {

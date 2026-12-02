@@ -1,63 +1,56 @@
-# GhostFret — Virtual Guitar Player
+# AirGuitar v1
 
-Play an invisible guitar in front of your webcam: **chords on a ring, six strings you pluck or strum with your hand** — with real sampled guitar sound, a metronome, strumming patterns, and tablature practice.
+AirGuitar is a browser-based virtual guitar. Choose chords on the left-hand ring and play notes by crossing the six strings with a mouse or tracked hand.
 
-> **Status: M0 built.** Open `npm run dev`, click **enable sound**, pick a chord, and sweep across the six lines — what you hear is the product's entire sound path.
+## What you can do
 
->
-> 📄 **Start here → [PLAN_V2_RING_AND_STRINGS.md](./PLAN_V2_RING_AND_STRINGS.md)** — the current design (on-screen chord ring + 6-string panel).
-> 📄 [PROJECT_PLAN.md](./PROJECT_PLAN.md) — the earlier design, now **partially superseded** (it still supplies the audio engine, architecture, tracking setup and testing strategy; see its banner and v2 §12.4).
+- **Choose chords:** point with your left index finger and hold briefly to select. The ring offers major and minor chords for seven roots in C major; the outer lane is major and the inner lane is minor. The mouse can also select chords by hovering over the ring.
+- **Play strings:** each string crossing plucks one note. With a mouse, click and drag across the strings. With hand tracking, use your right hand.
+- **Strum with gestures:** an open right hand moving down plays a downstroke; a closed fist moving up plays an upstroke. The other shape/direction combinations are silent.
+- **Play open strings:** until a chord is selected, the strings use standard guitar tuning.
+- **Enable features as needed:** the startup setup dialog lets you turn on sound and optionally allow camera access. The camera video is hidden; the app displays hand skeletons over the chord ring and strings.
 
----
+The current v1 focuses on the chord ring, six strings, hand tracking, and mouse input. It does not include tablature import or pattern-practice controls.
 
-## The idea in four lines
+## Getting started
 
-* **Left panel — a chord ring.** Angle picks the chord letter; a radial lane picks **major** (outer) or **minor** (inner). 7 key-relative segments for beginners, or all 12 chromatic roots × 2 lanes for everyone.
-* **Right panel — six strings.** Your hand is the pick: **every string line you cross is plucked**, so a fast sweep is a down/up stroke and a single crossing is one note. No separate strum detector exists.
-* **Sound:** real sampled acoustic guitar, one note per string, with strum spread that emerges from your actual hand speed.
-* **Input:** webcam hand tracking — **or a mouse.** The whole instrument works without a camera, which is why it can be built and validated before any tracking code exists.
-
-## Why this design (the honest summary)
-
-The first plan tried to read real chord *shapes* out of a bare hand. A single camera cannot see which string a finger presses, so `Em` and `Am` look nearly identical — that forced a whole 4-level recognition ladder to work around an unsolvable problem. **Drawing the strings on screen removes the ambiguity entirely**, and individual strings become playable, which unlocks arpeggios, fingerpicking and riffs.
-
-**The one real limitation:** two pointing hands give two degrees of freedom, so six simultaneous `(string, fret)` decisions — a full guitar tab — are impossible. Pattern/arpeggio tabs and single-note riffs are playable *exactly*; full polyphonic tabs are handled by automatic arrangement reduction at three difficulty levels. See v2 §4.
-
-## Planned stack
-
-| Purpose | Choice |
-|---|---|
-| App | Vite `8.3.0` + React `19.3.0` + TypeScript `7.0.2` + Tailwind `4.3.3` |
-| Hand tracking | `@mediapipe/tasks-vision` `1.0.1` (Hand Landmarker, GPU delegate, in a Web Worker) |
-| Guitar audio | `smplr` `1.0.0` (General MIDI guitar soundfonts over Web Audio) |
-| Tablature (later) | `@coderline/alphatab` `1.8.4` (Guitar Pro / MusicXML rendering + playhead) |
-| State | `zustand` `5.0.15` |
-| Tests | `vitest` `5.0.1` + `@testing-library/react` `16.3.3` |
-
-## Build order (mouse first)
-
-| Milestone | Time | Deliverable |
-|---|---|---|
-| **M0** Crossing detector + audio engine + string panel | 1–2 days | A mouse-playable instrument that strums convincingly |
-| **M1** The chord ring | 2–3 days | Chord changes + the full instrument loop |
-| **M2** Pattern practice | 2–3 days | Metronome, strumming/fingerpicking patterns, scoring |
-| **M3** Hand tracking | 3–4 days | The same instrument, played in the air |
-| **M4** Ship | 2–3 days | Onboarding, settings, error states, deploy |
-| M5–M6 | 2–3 weeks | Lead mode (single-note tabs) and real tablature |
-
-**~2 weeks to a shippable, hand-played product** — with a mouse fallback at every step.
-
-## Getting started (once implementation begins)
+Requires Node.js and npm.
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173 — localhost is required; the camera needs a secure context
-npm run test
-npm run build
+npm run dev
 ```
 
-Testing from another device (phone or another laptop) needs HTTPS, not a bare LAN IP — `getUserMedia` will refuse otherwise. See `PROJECT_PLAN.md` §12.
+Open the local URL printed by Vite (normally `http://localhost:5173`). In the setup dialog, choose **Enable sound** and, if you want to play with your hands, **Allow camera**. Camera access is optional; mouse input works without it.
 
-## Prior art worth knowing
+Camera access requires a secure browser context: `localhost` during development or HTTPS when hosted.
 
-**Nimbus** (radial chord wheel + pinch-and-sweep strings), **Chordion** (key-generated 7-or-12 chord panel + melody keyboard), and **Air Harp** (crossing-based plucks, velocity, fist-to-silence gate) all ship pieces of this interaction — none combines them with tablature practice. Details in v2 §3.
+## Controls
+
+| Action | Mouse | Hand tracking |
+|---|---|---|
+| Choose a chord | Hover over a ring segment | Point with the left index finger |
+| Play a downstroke | Hold the mouse button and drag down across the strings | Move an open right hand down |
+| Play an upstroke | Hold the mouse button and drag up across the strings | Move a closed right fist up |
+
+Move across the horizontal string lines in the strings panel to play them. A mouse drag must start with the button held. For hand input, the left hand selects chords and the right hand strums.
+
+## Project structure
+
+- `src/ui/` — chord ring, strings panel, and sound/camera setup controls.
+- `src/audio/` — sampled guitar audio.
+- `src/engine/` — routes string crossings to chord notes and audio.
+- `src/domain/` — chord, ring, and string-crossing logic.
+- `src/input/` — mouse and hand pointer adapters.
+- `src/tracking/` — MediaPipe hand tracking, gesture gating, coordinate mapping, and skeleton drawing.
+- `public/models/` and `public/wasm/` — local hand-landmarker model and MediaPipe runtime assets.
+
+## Development commands
+
+```bash
+npm run dev        # Start the Vite development server
+npm run test       # Run the test suite
+npm run typecheck  # Run TypeScript checks
+npm run build      # Type-check and create a production build in dist/
+npm run preview    # Preview the production build locally
+```

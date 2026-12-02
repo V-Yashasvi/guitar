@@ -1,9 +1,4 @@
-/**
- * Mouse adapter: 1 pointer from pointermove on an element (~30 lines, §5.2).
- * Lets the whole instrument work on day one — no camera needed (D-V2-7).
- * armed = mouse button held, or always-true when gate is "always".
- */
-import { INPUT_DEFAULTS, type InputConfig } from "../domain/constants";
+/** Mouse adapter for dragging a pointer across the strings panel. */
 import type { Pointer } from "../domain/types";
 import type { InputAdapter } from "./types";
 export class MousePointerAdapter implements InputAdapter {
@@ -12,10 +7,7 @@ export class MousePointerAdapter implements InputAdapter {
   private cb: ((p: Pointer[], t: number) => void) | null = null;
   private down = false;
   private last: Pointer | null = null;
-  constructor(
-    private readonly target: () => HTMLElement | null,
-    private readonly cfg: InputConfig = INPUT_DEFAULTS,
-  ) {}
+  constructor(private readonly target: () => HTMLElement | null) {}
   start(): void { this.attach(); }
   stop(): void { this.detach(); }
   private onMove = (e: PointerEvent): void => {
@@ -29,10 +21,9 @@ export class MousePointerAdapter implements InputAdapter {
     const dt = prev ? Math.max((t - prev.tMono) / 1000, 1e-3) : 1e-3;
     const vx = prev ? (x - prev.x) / dt : 0;
     const vy = prev ? (y - prev.y) / dt : 0;
-    const armed = this.cfg.gate === "always" ? true : this.down;
     const p: Pointer = {
       id: "mouse", x, y, vx, vy, z: 0,
-      armed, confidence: 1, tMono: t,
+      armed: this.down, confidence: 1, tMono: t,
     };
     this.last = p;
     this.cb([p], t);

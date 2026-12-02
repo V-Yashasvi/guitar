@@ -1,11 +1,10 @@
 /**
- * Chord ring canvas (M1/M3): N segments x 2 lanes, dwell-to-latch (§6).
+ * Chord ring canvas: seven segments with major/minor lanes and dwell selection.
  * Canvas-drawn; React only re-renders the centre readout.
  * The dwell brain lives in the shared RingController: the mouse here and the
- * LEFT HAND from App both go through controller.feed, so they can never
- * diverge (the M1 inline-state bug, fixed).
+ * LEFT HAND from App both go through controller.feed, so they behave the same.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { getChord } from "../domain/chords/chordData";
 import {
   defaultRingGeometry,
@@ -19,8 +18,10 @@ import type {
 } from "../domain/types";
 import type { RingController } from "../domain/panels/ringController";
 import { useAppStore } from "../store/useAppStore";
+import { drawHandSkeleton, type HandOverlay } from "../tracking/skeletonDraw";
 
 export const TAU = Math.PI * 2;
+const SLOTS = ringSlots("key", "C");
 
 /** Square dial centred in the rect; radii in height-normalized units. */
 export function geometryForRect(w: number, h: number, segments: number): RingGeometry {
@@ -38,24 +39,22 @@ interface Props {
     feedExternal: (x: number, y: number, t: number, armed: boolean) => void;
     clearExternal: () => void;
   }) => void;
+  handRef?: { current: HandOverlay | null };
 }
 
 function latch(chordId: string): void {
   if (getChord(chordId)) useAppStore.getState().setChord(chordId);
 }
 
-export function ChordRing({ controller, onPointer, onApi }: Props) {
+export function ChordRing({ controller, onPointer, onApi, handRef }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const ringMode = useAppStore((s) => s.ringMode);
-  const ringKey = useAppStore((s) => s.ringKey);
   const chordId = useAppStore((s) => s.chordId);
-  const slots = useMemo(() => ringSlots(ringMode, ringKey), [ringMode, ringKey]);
-  const segments = ringMode === "key" ? 7 : 12;
+  const slots = SLOTS;
+  const segments = 7;
   const geoRef = useRef<RingGeometry>(defaultRingGeometry(segments));
   const cursor = useRef<{ x: number; y: number; hand?: boolean } | null>(null);
 
-  // Keep the shared controller's slot map in sync with mode/key switches,
-  // preserving the committed chord when it exists in the new map.
+  // Keep the shared controller's slot map in sync with its fixed C-key layout.
   useEffect(() => {
     controller.setSlots(slots, useAppStore.getState().chordId);
   }, [slots, controller]);
@@ -181,11 +180,18 @@ export function ChordRing({ controller, onPointer, onApi }: Props) {
           ctx.stroke();
         }
       }
+      const hand = handRef?.current;
+      if (hand) {
+        drawHandSkeleton(ctx, hand.points, {
+          w, h, role: "C", armed: hand.armed,
+          strokeDir: hand.strokeDir, leadingFinger: hand.leadingFinger,
+        });
+      }
       ctx.restore();
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [segments, slots]);
+  }, [handRef, segments, slots]);
 
   return (
     <div className="relative h-full w-full">
@@ -215,7 +221,7 @@ export function ChordRing({ controller, onPointer, onApi }: Props) {
       />
       <div className="pointer-events-none absolute left-3 top-2 text-sm text-muted">
         chord <span className="tnum text-text">{chordId}</span>
-        <span className="ml-2 text-xs">hover 240 ms to latch</span>
+        <span className="ml-2 text-xs">point with your left index finger to choose</span>
       </div>
     </div>
   );

@@ -1,13 +1,125 @@
-/**
- * Landmark helper tests (M3): pick-point blend, fist/pinch heuristics.
- * Synthetic landmarks — no model, no camera.
- */
+/** Landmark tests use synthetic points, without a model or camera. */
 import { describe, expect, it } from "vitest";
-import { depthFromPalm, isFist, isPinch, pinchRatio, pickPoint, type Landmark3D } from "./landmarks";
+import {
+  depthFromPalm, isFingerExtended, isFist, isPinch, pinchRatio,
+  pickPoint, pickPointFor, strumPose,
+  type FingerName, type Landmark3D,
+} from "./landmarks";
 
 function blank(): Landmark3D[] {
   return Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
 }
+
+describe("strumPose: fist + exactly one finger out", () => {
+  /**
+   * Build a hand from a per-finger "is it out" map. Palm length is 0.1, so an
+   * out finger's tip sits 0.15 above its MCP (1.5x palm) and a folded one 0.04
+   * (0.4x) — comfortably either side of the 0.85 threshold.
+   */
+  function hand(out: Partial<Record<FingerName, boolean>>): Landmark3D[] {
+    const lm = new Array(21).fill(null).map(() => ({ x: 0.5, y: 0.5, z: 0 })) as Landmark3D[];
+    lm[0] = { x: 0.5, y: 0.6, z: 0 };   // wrist
+    lm[1] = { x: 0.45, y: 0.5, z: 0 };  // thumb CMC
+    lm[2] = { x: 0.44, y: 0.5, z: 0 };
+    for (const mcp of [5, 9, 13, 17]) lm[mcp] = { x: 0.5, y: 0.5, z: 0 };
+    const names: FingerName[] = ["thumb", "index", "middle", "ring", "pinky"];
+    for (const n of names) {
+      const isOut = out[n] ?? false;
+      if (n === "thumb") {
+        lm[3] = { x: 0.43, y: isOut ? 0.44 : 0.48, z: 0 };
+        lm[4] = { x: 0.4, y: isOut ? 0.38 : 0.46, z: 0 };  // 1.2x palm when out
+      } else {
+        const mcp = { index: 5, middle: 9, ring: 13, pinky: 17 }[n];
+        lm[mcp + 1] = { x: 0.5, y: isOut ? 0.45 : 0.48, z: 0 };
+        lm[mcp + 2] = { x: 0.5, y: isOut ? 0.4 : 0.47, z: 0 };
+        lm[mcp + 3] = { x: 0.5, y: isOut ? 0.35 : 0.46, z: 0 };  // 1.5x vs 0.4x palm
+      }
+    }
+    return lm;
+  }
+
+  it("only the index out -> 'down'", () => {
+    expect(strumPose(hand({ index: true }))).toBe("down");
+  });
+
+  it("only the thumb out -> 'up'", () => {
+    expect(strumPose(hand({ thumb: true }))).toBe("up");
+  });
+
+  it("index AND thumb out -> 'none' (ambiguous, must not play)", () => {
+    expect(strumPose(hand({ index: true, thumb: true }))).toBe("none");
+  });
+
+  it("a relaxed open hand -> 'none'", () => {
+    expect(strumPose(hand({ index: true, middle: true, ring: true, pinky: true, thumb: true }))).toBe("none");
+  });
+
+  it("a plain closed fist -> 'none'", () => {
+    expect(strumPose(hand({}))).toBe("none");
+  });
+
+  it("index out plus a middle finger out -> 'none' (not a clean pose)", () => {
+    expect(strumPose(hand({ index: true, middle: true }))).toBe("none");
+  });
+
+  it("the two poses are distinguishable from each other and from 'none'", () => {
+    expect(strumPose(hand({ index: true }))).not.toBe(strumPose(hand({ thumb: true })));
+    expect(strumPose(hand({}))).not.toBe(strumPose(hand({ index: true })));
+  });
+});
+
+describe("isFingerExtended", () => {
+  it("reads a straight finger as extended and folded ones as not", () => {
+    // The regression that motivated this: isFist() cannot tell these apart.
+    const fistIndex = new Array(21).fill(null).map(() => ({ x: 0.5, y: 0.5, z: 0 }));
+    fistIndex[0] = { x: 0.5, y: 0.6, z: 0 };
+    fistIndex[5] = { x: 0.5, y: 0.5, z: 0 };
+    fistIndex[8] = { x: 0.5, y: 0.35, z: 0 };   // index straight out
+    for (const mcp of [9, 13, 17]) {
+      fistIndex[mcp] = { x: 0.5, y: 0.5, z: 0 };
+      fistIndex[mcp + 3] = { x: 0.5, y: 0.46, z: 0 }; // others folded
+    }
+    expect(isFingerExtended(fistIndex, "index")).toBe(true);
+    expect(isFingerExtended(fistIndex, "middle")).toBe(false);
+    expect(isFingerExtended(fistIndex, "ring")).toBe(false);
+    // And this hand IS a fist by the old test — which is exactly why gating on
+    // `fist` silenced the strum pose.
+    expect(isFist(fistIndex)).toBe(true);
+  });
+});
+
+describe("pickPointFor: STRICT index-down / thumb-up", () => {
+  /** Distinct landmark positions so a crossover is impossible to miss. */
+  const lm = new Array(21).fill(null).map(() => ({ x: 0.5, y: 0.5, z: 0 }));
+  lm[8] = { x: 0.5, y: 0.30, z: 0 };  // index tip — high on screen
+  lm[4] = { x: 0.5, y: 0.45, z: 0 };  // thumb tip  — lower
+  lm[0] = { x: 0.5, y: 0.70, z: 0 };  // wrist
+  lm[5] = { x: 0.5, y: 0.60, z: 0 };  // index MCP
+
+  it("down (+1) is the INDEX tip and never the thumb", () => {
+    expect(pickPointFor(lm, 1).y).toBe(0.30);
+    expect(pickPointFor(lm, 1).y).not.toBe(pickPointFor(lm, -1).y);
+  });
+
+  it("up (-1) is the THUMB tip and never the index", () => {
+    expect(pickPointFor(lm, -1).y).toBe(0.45);
+    expect(pickPointFor(lm, -1).y).not.toBe(pickPointFor(lm, 1).y);
+  });
+
+  it("unknown (0) uses the neutral palm blend, guessing neither finger", () => {
+    const blend = lm[0]!.y * 0.35 + lm[5]!.y * 0.65;
+    expect(pickPointFor(lm, 0).y).toBe(blend);
+    // Explicitly NOT either fingertip — this is what stops an upstroke from
+    // beginning on the index.
+    expect(pickPointFor(lm, 0).y).not.toBe(0.30);
+    expect(pickPointFor(lm, 0).y).not.toBe(0.45);
+  });
+
+  it("the three directions give three distinct points (no silent fallback)", () => {
+    const ys = [1, 0, -1].map((d) => pickPointFor(lm, d as -1 | 0 | 1).y);
+    expect(new Set(ys).size).toBe(3);
+  });
+});
 
 describe("pickPoint", () => {
   it("blends wrist and index-MCP 35/65", () => {

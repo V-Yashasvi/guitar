@@ -1,9 +1,10 @@
 /**
- * Ring geometry + dwell tests (PLAN_V2 §6.1/§6.4): deterministic mapping and
+ * Ring geometry + dwell tests: deterministic mapping and
  * latching behaviour, verified with plain numbers — no DOM, no camera.
  */
 import { describe, expect, it } from "vitest";
 import { createRingDwell, defaultRingGeometry, ringCandidate, ringSlots, updateRingDwell } from "./ringPanel";
+import type { RingGeometry } from "../types";
 
 const GEO7 = defaultRingGeometry(7);
 const GEO12 = defaultRingGeometry(12);
@@ -33,6 +34,45 @@ describe("ringCandidate", () => {
     expect(ringCandidate(0.5, 0.01, true, GEO12)).toBeNull();
   });
 
+  it("the centre of the ring is SELECTABLE, not a dead hole", () => {
+    // Reported: "when pointer in the center of ring, no chord selected". The
+    // middle of the dial used to be unselectable out to rInner (0.14 of a 0.36
+    // radius — 39% of the dial), and the ring `gain` had been masking it by
+    // shoving pointers outward. With the gain fixed to 1.0 the hole showed.
+    // Only a small hub at the very centre may be unselectable now.
+    const rHub = GEO12.rDead;
+    for (const angle of [0, 1, 2, 3, 4, 5].map((k) => (k * Math.PI) / 3)) {
+      // Just outside the hub, at every angle around the dial.
+      const p = pointAt(angle, rHub + 0.03);
+      expect(ringCandidate(p.x, p.y, true, GEO12)).not.toBeNull();
+    }
+  });
+
+  it("the selectable band is continuous from just outside the hub to the rim", () => {
+    // No unselectable annulus anywhere between the hub and the outer edge:
+    // walk outward in small steps at several angles and never get a null.
+    for (const angle of [0, 0.7, 1.9, 3.3, 4.8, 5.6].map((k) => (k * Math.PI) / 3)) {
+      for (let r = GEO12.rDead + 0.025; r <= GEO12.rOuter; r += 0.01) {
+        const p = pointAt(angle, r);
+        expect(ringCandidate(p.x, p.y, true, GEO12)).not.toBeNull();
+      }
+    }
+  });
+
+  it("both lanes are the same width", () => {
+    // The radii are derived so this cannot silently drift; assert the invariant
+    // rather than the individual numbers.
+    const majorWidth = GEO12.rOuter - GEO12.rMid;
+    const minorWidth = GEO12.rMid - GEO12.rInner;
+    expect(majorWidth).toBeCloseTo(minorWidth, 6);
+  });
+
+  it("the hub is small relative to the dial", () => {
+    // Guards the specific regression: the unselectable centre must stay a
+    // sliver, not creep back to swallowing the middle of the ring.
+    expect(GEO12.rDead).toBeLessThan(GEO12.rOuter * 0.2);
+  });
+
   it("disarmed pointer never selects", () => {
     expect(ringCandidate(0.5, 0.5 - MAJOR_R, false, GEO12)).toBeNull();
   });
@@ -60,6 +100,30 @@ describe("ringCandidate", () => {
 
   it("7-segment geometry also resolves deterministically", () => {
     expect(ringCandidate(0.5, 0.5 - MAJOR_R, true, GEO7)).toEqual({ segment: 0, lane: 0 });
+  });
+
+  // REGRESSION: on a non-square panel the ring's left/right edges were
+  // unselectable. Radii are height-normalized (drawn with unit = h) but the
+  // pointer's x is width-normalized, so dx needed the aspect factor — without it
+  // the horizontal edges computed too small an r, fell inside rInner, and
+  // returned null.
+  it("selects the ring's extreme left and right edges on a wide panel", () => {
+    const aspect = 1.6;
+    const geo: RingGeometry = { ...GEO12, aspect, rOuter: Math.min(0.36, 0.36 * aspect) };
+    // Visual left/right edge of the ring, in width-normalized panel coords.
+    const halfWidth = (geo.rOuter * 1) / aspect; // rOuter*h / w
+    // 9 o'clock is segment 9, 3 o'clock is segment 3 (clockwise from 12).
+    for (const [x, wantSeg] of [[0.5 - halfWidth, 9], [0.5 + halfWidth, 3]] as const) {
+      const c = ringCandidate(x, 0.5, true, geo);
+      expect(c, `x=${x} should be selectable`).not.toBeNull();
+      expect(c!.segment).toBe(wantSeg);
+      expect(c!.lane).toBe(0);
+    }
+  });
+
+  it("still rejects a pointer genuinely outside the ring", () => {
+    const geo: RingGeometry = { ...GEO12, aspect: 1.6, rOuter: Math.min(0.36, 0.36 * 1.6) };
+    expect(ringCandidate(0.5 - 0.45, 0.5, true, geo)).toBeNull();
   });
 });
 
@@ -93,7 +157,7 @@ describe("updateRingDwell", () => {
     expect(st.progress).toBeGreaterThan(0);
     const done = updateRingDwell(st, cand, slots, 240);
     expect(done?.chordId).toBe("G");
-    expect(st.committed.chordId).toBe("G");
+    expect(st.committed?.chordId).toBe("G");
   });
 
   it("moving away before dwellMs restarts the timer", () => {
@@ -109,6 +173,27 @@ describe("updateRingDwell", () => {
   it("parking keeps the committed chord (no mute on exit)", () => {
     const st = createRingDwell(initial);
     expect(updateRingDwell(st, null, slots, 500)).toBeNull();
-    expect(st.committed.chordId).toBe(initial.chordId);
+    expect(st.committed?.chordId).toBe(initial.chordId);
+  });
+
+  it("starts with NOTHING selected and latches on the first dwell", () => {
+    // The app's starting state. It must be genuinely unselected — not silently
+    // defaulting to slots[0] — and the very first dwell must latch normally.
+    const st = createRingDwell(null);
+    expect(st.committed).toBeNull();
+    const target = slots.find((s) => s.chordId === "G")!;
+    const cand = { segment: target.segment, lane: target.lane };
+    expect(updateRingDwell(st, cand, slots, 0)).toBeNull();
+    const done = updateRingDwell(st, cand, slots, 240);
+    expect(done?.chordId).toBe("G");
+    expect(st.committed?.chordId).toBe("G");
+  });
+
+  it("parking with nothing selected stays unselected", () => {
+    // Re-asserted because "no chord" must survive a pointer that drifts out of
+    // the band; otherwise resting the hand in the hub would latch something.
+    const st = createRingDwell(null);
+    expect(updateRingDwell(st, null, slots, 500)).toBeNull();
+    expect(st.committed).toBeNull();
   });
 });

@@ -1,7 +1,4 @@
-/**
- * Every tunable number in the instrument, in one file (PLAN_V2 §16.1).
- * If something feels wrong, the tuning guide in §16.2 says which value to change.
- */
+/** Instrument tuning values and defaults. */
 
 /**
  * Standard tuning, low E first. Derive notes from this rather than hardcoding
@@ -12,16 +9,6 @@ export const OPEN_STRING_MIDI: readonly number[] = [40, 45, 50, 55, 59, 64];
 
 /** Human labels for the six lines, low E first. */
 export const STRING_NAMES: readonly string[] = ["E", "A", "D", "G", "B", "e"];
-
-/** Full names used in tooltips / the debug view. */
-export const STRING_LONG_NAMES: readonly string[] = [
-  "low E",
-  "A",
-  "D",
-  "G",
-  "B",
-  "high E",
-];
 
 export const STRING_COUNT = 6;
 
@@ -44,9 +31,19 @@ export interface StringPanelConfig {
   speedCeil: number;
   velocityFloor: number;
   velocityCeiling: number;
-  /** Random detune jitter (cents, peak-to-peak) so repeats don't sound robotic. */
-  detuneCents: number;
 }
+
+/**
+ * Vertical extent of the string stack in panel-normalized coordinates.
+ *
+ * SINGLE SOURCE OF TRUTH: `StringPanel.layoutForRect` places the lines from
+ * STRING_SPAN_Y_MIN to STRING_SPAN_Y_MAX, and the hand adapter's synthesized
+ * strum sweep brackets these with margin. The sweep MUST start and end wider
+ * than the outermost line, or it cannot cross them and the stroke drops
+ * strings — so if you change the layout, change these, not one and not the other.
+ */
+export const STRING_SPAN_Y_MIN = 0.12;
+export const STRING_SPAN_Y_MAX = 0.88;
 
 export const STRING_PANEL_DEFAULTS: StringPanelConfig = {
   deadBand: 0.004,
@@ -58,21 +55,39 @@ export const STRING_PANEL_DEFAULTS: StringPanelConfig = {
   speedCeil: 0.0075,
   velocityFloor: 40,
   velocityCeiling: 127,
-  detuneCents: 6,
 };
 
 /* ----------------------------------------------------------------- input --- */
 
 export interface InputConfig {
   /**
-   * Which gesture disarms the pointer (PLAN_V2 §5.4).
-   * "pinch" (default): thumb+index = "holding the pick" — armed for BOTH
+   * Which gesture disarms the pointer.
+   *
+   * "sweepStrum": the hand SHAPE and the direction of TRAVEL must both
+   * agree, and the stroke is then COMPLETE:
+   *
+   *                travelling DOWN   travelling UP
+   *     open hand   strum, all six   silent
+   *     fist        silent           strum, all six
+   *
+   * Anything else — a mismatch, or a half-curled hand — is silent. So a
+   * down-and-up strum is an open hand sweeping down, then the hand CLOSING to a
+   * fist for the return sweep up; bringing the open hand back up plays nothing.
+   * The stroke is generated rather than traced from the hand, so it always
+   * sounds all six strings no matter how small the wrist movement was.
+   *
+   * "fingerStrum": POSE selects the stroke, as a real strummer holds
+   * it. A closed fist with ONLY the index extended is a DOWNstroke and the
+   * pick rides the index; a closed fist with ONLY the thumb extended is an
+   * UPstroke and the pick rides the thumb. Any other hand shape is silent, so
+   * a relaxed open palm can never play. No pinch to hold, and the two fingers
+   * never cross over.
+   *
+   * "pinch": thumb+index = "holding the pick" — armed for BOTH
    * directions (stroke direction comes from the crossing itself); open the
    * hand to wind up silently. One STATIC pose while playing.
-   * "shapeDirection": hand SHAPE selects the stroke — open palm plays moving
-   * DOWN (downstroke), fist plays moving UP (upstroke); mismatches and a
-   * still hand are silent. Requires a shape TOGGLE twice per strum cycle,
-   * which webcam latency cannot track at tempo — kept as an option.
+   * "shapeDirection" (default): an open hand moving down plays a downstroke;
+   * a fist moving up plays an upstroke. Mismatches and a still hand are silent.
    */
   gate:
     | "always"
@@ -80,24 +95,27 @@ export interface InputConfig {
     | "fistOpen"
     | "shapeDirection"
     | "pinch"
+    | "fingerStrum"
+    | "sweepStrum"
     | "depthAndMargins";
   /** |z| inside this band counts as "on the playing plane". */
   depthBand: number;
   /** Arm below this |z|, disarm above the higher one (hysteresis). */
   armAt: number;
   disarmAt: number;
+  /** Pinch-gate hysteresis thresholds. */
+  pinchOn?: number;
+  pinchOff?: number;
 }
 
 export const INPUT_DEFAULTS: InputConfig = {
-  // pinch = "hold the pick": thumb+index together arms BOTH directions —
-  // stroke direction comes from the crossing, so the hand holds ONE static
-  // shape while playing. Open the hand = lift the pick = silent wind-up.
-  // (shapeDirection needed a shape toggle twice per cycle: ~60-120ms webcam
-  // latency at 30fps drops strokes at tempo — play-test rejected it.)
-  gate: "pinch",
+  // Open hand moving down plays a downstroke; fist moving up plays an upstroke.
+  gate: "shapeDirection",
   depthBand: 0.35,
   armAt: 0.3,
   disarmAt: 0.4,
+  pinchOn: 0.18,
+  pinchOff: 0.26,
 };
 
 /**
@@ -117,10 +135,9 @@ export interface AudioConfig {
   masterGain: number;
   instrument: string;
   kit: string;
-  onLoadProgress?: (progress: number) => void;
 }
 
-export const AUDIO_DEFAULTS: Omit<AudioConfig, "onLoadProgress"> = {
+export const AUDIO_DEFAULTS: AudioConfig = {
   latencyHint: "interactive",
   lookaheadSec: 0.02,
   masterGain: 0.8,
@@ -133,19 +150,27 @@ export const AUDIO_DEFAULTS: Omit<AudioConfig, "onLoadProgress"> = {
 export interface RingConfig {
   /** Hover time (ms) before a pointed chord latches. */
   dwellMs: number;
-  /** Radius below which the pointer is parked (selection frozen). */
+  /**
+   * Radius of the unselectable hub at the ring's centre, in height-normalized
+   * units.
+   *
+   * Deliberately tiny, and NOT a rest area. It exists only because the segment
+   * angle comes from atan2, which is ill-conditioned at r = 0 and would flicker
+   * between segments if a hand rested exactly on the centre. It was 0.11, which
+   * combined with a hardcoded rInner of 0.14 made the middle 39% of the dial
+   * unselectable — very noticeable once the ring mapped the fingertip 1:1, as
+   * "I point at the middle of the ring and nothing happens". Keep this small; the
+   * selectable band should start just outside the hub.
+   */
   deadZone: number;
 }
 
 export const RING_DEFAULTS: RingConfig = {
   dwellMs: 240,
-  deadZone: 0.11,
+  deadZone: 0.05,
 };
 
-/** Key presets: the 7 diatonic triads of each major key, I..vii°.
- * vii° has no diminished shape in the library yet, so the presets carry the
- * plain root there (M1 plays major/minor only); the 7th segment still shows
- * both lanes of that root. Dim support is an M-line item, not an M1 blocker. */
+/** Seven diatonic chord roots for each supported major key. */
 export const RING_KEY_PRESETS: Readonly<Record<string, readonly string[]>> = {
   C: ["C", "Dm", "Em", "F", "G", "Am", "B"],
   G: ["G", "Am", "Bm", "C", "D", "Em", "F#"],
@@ -156,7 +181,7 @@ export const RING_KEY_PRESETS: Readonly<Record<string, readonly string[]>> = {
   "A#": ["A#", "Cm", "Dm", "D#", "F", "Gm", "A"],
 };
 
-/** Chromatic roots in semitone order C..B — displayed in fifths order (§6.3). */
+/** Chromatic roots in semitone order C..B. */
 export const CHROMATIC_ROOTS: readonly string[] = [
   "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];

@@ -1,5 +1,5 @@
 /**
- * String panel: crossing detection (PLAN_V2 §7.3).
+ * String panel: crossing detection.
  *
  * The model, in one sentence: **the pointer is a pick — every string line it
  * crosses is plucked, at the moment of crossing, at the speed of that crossing.**

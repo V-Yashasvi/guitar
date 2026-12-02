@@ -1,9 +1,9 @@
 /**
- * Chord ring geometry + dwell state (PLAN_V2 §6 — M1).
+ * Chord ring geometry + dwell state.
  *
  * The ring is pure geometry: a pointer position resolves to a (segment, lane)
- * candidate deterministically (§6.1), and holding the candidate still for
- * `dwellMs` latches it as the committed selection (§6.4).
+ * candidate deterministically, and holding the candidate still for `dwellMs`
+ * latches it as the committed selection.
  *
  * Angle convention: segment s covers [s*step, (s+1)*step) clockwise from
  * 12 o'clock, so segment 0 is the top-centre wedge — the resting-side default.
@@ -47,13 +47,35 @@ export function ringSlots(mode: RingMode, key: string): RingSelection[] {
   });
 }
 
-/** Default geometry for a ring centred in its panel. */
+/**
+ * Default geometry for a ring centred in its panel.
+ *
+ * The radii are DERIVED, not hand-picked, so the two lanes can never end up
+ * different widths by accident and the hub can never grow back over the band.
+ *
+ *   rOuter  outermost edge of the major lane
+ *   rInner  innermost selectable radius (minor lane starts here)
+ *   rMid    the major/minor boundary — the midpoint, so both lanes are equal
+ *   rDead   tiny hub, kept only because atan2 is ill-conditioned at r = 0
+ *
+ * rInner used to be a hardcoded 0.14, which made the middle 39% of the dial
+ * unselectable. The ring `gain` had been quietly compensating by pushing pointers
+ * outward past that hole; with the gain corrected to 1.0 (so the crosshair sits
+ * on the fingertip) the hole became visible as "pointing at the middle of the
+ * ring selects nothing". Deriving the radii keeps the selectable band
+ * continuous from just outside the hub all the way out.
+ */
 export function defaultRingGeometry(segments: number): RingGeometry {
+  const rOuter = 0.36;
+  const rDead = RING_DEFAULTS.deadZone;
+  // A thin visual gap so the hub reads as a hub, not as a selectable lane.
+  const rInner = rDead + 0.02;
   return {
     cx: 0.5, cy: 0.5,
-    rOuter: 0.36, rMid: 0.25, rInner: 0.14,
-    rDead: RING_DEFAULTS.deadZone,
+    rOuter, rMid: (rInner + rOuter) / 2, rInner,
+    rDead,
     segments, rotation: 0,
+    aspect: 1, // square panel; ChordRing.geometryForRect overrides this
   };
 }
 
@@ -68,7 +90,11 @@ export function ringCandidate(
   geo: RingGeometry,
 ): { segment: number; lane: RingLane } | null {
   if (!armed) return null;
-  const dx = x - geo.cx;
+  // Radii are height-normalized (the ring is drawn with unit = h) while the
+  // pointer's x is width-normalized, so dx must be converted before it is
+  // compared against them. Without this the left/right edges of a wide panel
+  // compute too small a radius and fall inside rInner -> unselectable.
+  const dx = (x - geo.cx) * geo.aspect;
   const dy = geo.cy - y; // screen y is down; math angle is up-positive
   const r = Math.hypot(dx, dy);
   if (r < geo.rDead || r > geo.rOuter + 1e-9) return null;
@@ -86,15 +112,21 @@ export function ringCandidate(
 }
 
 export interface RingDwellState {
-  /** Currently committed selection. */
-  committed: RingSelection;
+  /**
+   * Currently committed selection, or null when NOTHING is selected.
+   *
+   * Null is a legitimate, resting state: the pointer is in the hub and no chord
+   * has been pointed at yet. It is not "uninitialised" — the app starts here, so
+   * the ring and the pointer always agree about whether a chord is latched.
+   */
+  committed: RingSelection | null;
   /** Candidate being dwelled on, if any. */
   candidate: { segment: number; lane: RingLane; sinceT: number } | null;
   /** 0..1 progress of the current dwell (for the progress arc). */
   progress: number;
 }
 
-export function createRingDwell(initial: RingSelection): RingDwellState {
+export function createRingDwell(initial: RingSelection | null): RingDwellState {
   return { committed: initial, candidate: null, progress: 0 };
 }
 
@@ -131,7 +163,10 @@ export function updateRingDwell(
     (s) => s.segment === candidate.segment && s.lane === candidate.lane,
   );
   if (!slot) return null;
-  if (slot.chordId === state.committed.chordId) {
+  // Already latched: nothing to announce. Handles the "nothing selected yet"
+  // case, where a dwell on the slot that happens to sit where the pointer rests
+  // must still latch the first time.
+  if (state.committed !== null && slot.chordId === state.committed.chordId) {
     state.candidate = null;
     state.progress = 0;
     return null;

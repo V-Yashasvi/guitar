@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Design tokens from PLAN_V2 §5.4 (inherited from PROJECT_PLAN.md §5.4). */
+/* App design tokens. */
 @theme {
   --color-bg: #0b0d10;
   --color-surface: #14181d;

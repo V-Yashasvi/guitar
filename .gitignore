@@ -11,6 +11,4 @@ dist-ssr/
 # local env
 .env
 .env.local
-PLAN_V2_RING_AND_STRINGS.md
-PROJECT_PLAN.md  
 

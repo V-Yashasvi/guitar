@@ -4,7 +4,7 @@
  * Everything in `domain/` is PURE: no DOM, no AudioContext, no camera, no React.
  * That is what makes the instrument's logic testable in milliseconds with plain
  * numbers, and what lets the panels be driven by a mouse, a finger, or a hand
- * without knowing the difference (see PLAN_V2 §5.2 / §12.3).
+ * without knowing the difference.
  */
 
 /* ------------------------------------------------------------------ input --- */
@@ -28,12 +28,32 @@ export interface Pointer {
   vy: number;
   /** 0 = on the calibrated playing plane, >0 = further from the camera. */
   z: number;
-  /** Gate state: false means "move freely, do not play" (PLAN_V2 §5.4). */
+  /** Gate state: false means "move freely, do not play". */
   armed: boolean;
   /** 1 for mouse/touch; tracking confidence for hands. */
   confidence: number;
   /** Monotonic timestamp in ms (`performance.now()` domain). */
   tMono: number;
+  /**
+   * Set on the FIRST sample of a synthesized strum stroke ("sweepStrum" gate).
+   *
+   * The panel remembers which side of each line the pointer was last on, so a
+   * stroke that begins by jumping to one end of the string stack would
+   * otherwise be read as a burst of crossings from wherever the hand happened
+   * to be. This tells the panel to forget that history and re-seed from this
+   * sample, so the stroke sounds exactly the strings the sweep crosses — no
+   * more, no fewer.
+   */
+  strokeStart?: boolean;
+  /**
+   * True while the pick is a SYNTHESIZED strum sweep ("sweepStrum" gate).
+   *
+   * Distinct from `strokeStart`, which is true only on a stroke's FIRST sample.
+   * This stays true for the whole stroke, so the UI can tell "the instrument is
+   * playing a generated sweep here, not tracking my hand" — which is what keeps
+   * the drawn aim marker on the pick instead of on the hand.
+   */
+  sweeping?: boolean;
 }
 
 /* ------------------------------------------------------------- string panel --- */
@@ -86,13 +106,13 @@ export interface StringPanelLayout {
 
 /* ----------------------------------------------------------------- strokes --- */
 
-/** Plucks that belong to one physical sweep. Used for scoring and the UI trail. */
+/** Plucks that belong to one physical sweep, used for audio and the UI trail. */
 export interface Stroke {
   /** Earliest pluck time in the stroke, ms. */
   startT: number;
   /** Latest pluck time in the stroke, ms. */
   endT: number;
-  /** Derives from string order, not from hand direction (PLAN_V2 §7.4). */
+  /** Derives from string order, not from hand direction. */
   direction: CrossingDirection;
   plucks: PluckEvent[];
   /** How many strings were crossed. 1 = a single-note pluck, not a strum. */
@@ -133,7 +153,7 @@ export interface RingSlot {
 
 /* -------------------------------------------------------------------- ring --- */
 
-/** Ring mode: 7 key-relative segments or 12 chromatic roots x 2 lanes. */
+/** Ring slot layout supported by the chord ring domain helpers. */
 export type RingMode = "key" | "chromatic";
 
 /** Major = outer lane (0), minor = inner lane (1). Rotation-invariant. */
@@ -156,6 +176,16 @@ export interface RingGeometry {
   segments: number;
   /** Clockwise rotation of segment 0's boundary from 12 o'clock, radians. */
   rotation: number;
+  /**
+   * Panel width / height.
+   *
+   * The radii above are in units of panel HEIGHT (the ring is drawn with
+   * `unit = h`), but a pointer's x arrives normalized by panel WIDTH. Without
+   * this factor, dx and dy are in different units and the radius is wrong: on a
+   * wide panel the ring's left/right edges compute too small an r, fall below
+   * rInner, and become unselectable. Defaults to 1 (square panel).
+   */
+  aspect: number;
 }
 
 /** A committed or candidate ring selection. */

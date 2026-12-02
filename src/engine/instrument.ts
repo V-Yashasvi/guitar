@@ -1,14 +1,14 @@
 /**
- * Instrument: ring + strings orchestration (PLAN_V2 §12.2 engine/).
+ * Instrument: ring + strings orchestration.
  * Owns the mutable hot-path state (panel state, grouper) OUTSIDE React,
  * feeds Pointer samples in, and routes finished strokes to audio + store.
- * M0: chord comes from the store (picker UI); M1 wires the ring panel.
+ * The selected chord comes from the store; the panels only provide pointers.
  */
 import { GuitarAudioEngine } from "../audio/engine";
-import { requireChord } from "../domain/chords/chordData";
+import { getChordOrOpen } from "../domain/chords/chordData";
 import { midiFor } from "../domain/chords/voicing";
 import { STRING_PANEL_DEFAULTS } from "../domain/constants";
-import { createPanelState, updatePanel, velocityFromSpeed } from "../domain/panels/stringPanel";
+import { createPanelState, resetPanel, updatePanel, velocityFromSpeed } from "../domain/panels/stringPanel";
 import { createStrokeGrouper, flushStroke, pushPluck } from "../domain/panels/strokeGrouper";
 import type { PanelState, Pointer, Stroke, StringPanelLayout } from "../domain/types";
 import type { StrokeGrouperState } from "../domain/panels/strokeGrouper";
@@ -42,6 +42,10 @@ export class Instrument {
   /** Feed one pointer sample; call per adapter callback + per rAF flush. */
   feed(p: Pointer): void {
     const cfg = STRING_PANEL_DEFAULTS;
+    // A synthesized stroke teleports the pick to one end of the string stack.
+    // Forget which side of each line we were on, and re-seed from the sample
+    // itself, so the jump is not mistaken for a burst of crossings.
+    if (p.strokeStart) resetPanel(this.panel);
     const plucks = updatePanel(
       this.panel,
       { x: p.x, y: p.y, t: p.tMono, armed: p.armed },
@@ -54,7 +58,8 @@ export class Instrument {
   }
   private emit(plucks: Stroke["plucks"]): void {
     const { chordId } = useAppStore.getState();
-    const shape = requireChord(chordId);
+    // No chord selected -> open strings, so a strum always makes a sound.
+    const shape = getChordOrOpen(chordId);
     const cfg = STRING_PANEL_DEFAULTS;
     this.audio.scheduleStroke(
       plucks,

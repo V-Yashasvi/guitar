@@ -1,6 +1,6 @@
 /**
  * Chord library — the single source of truth for sound *and* pictures
- * (PROJECT_PLAN.md §3.6, reused by PLAN_V2 §12.4).
+ * The chord library is the source of truth for selectable chord shapes.
  *
  * String order is ALWAYS low E -> high E (index 0..5), matching
  * OPEN_STRING_MIDI in constants.ts. The on-screen display order is a separate
@@ -61,8 +61,26 @@ export const CHORD_LIBRARY: readonly ChordShape[] = [...MAJORS, ...MINORS];
 
 const BY_ID = new Map(CHORD_LIBRARY.map((c) => [c.id, c]));
 
-/** Default chord. Em is ideal for M0 because all six strings sound. */
-export const DEFAULT_CHORD_ID = "Em";
+/**
+ * The shape used when NO chord is selected: every string open.
+ *
+ * This is a real, playable state rather than dead silence. With nothing fretted
+ * a guitar sounds its open strings, so "no chord selected" should strum open
+ * strings — the player can make a sound immediately instead of wondering why
+ * their strum did nothing, and the ring's "nothing latched yet" reading stays
+ * musical.
+ */
+export const OPEN_STRINGS: ChordShape = chord("open", "Open strings", [0, 0, 0, 0, 0, 0], 1);
+
+/**
+ * The initial chord is NONE.
+ *
+ * The app used to start with Em pre-selected, which meant a chord was latched
+ * before the player had pointed at anything — the ring appeared to be "on" a
+ * chord while the pointer sat in the middle. Starting with nothing selected
+ * matches where the pointer actually is.
+ */
+export const DEFAULT_CHORD_ID: string | null = null;
 
 export function getChord(id: string): ChordShape | undefined {
   return BY_ID.get(id);
@@ -76,7 +94,12 @@ export function requireChord(id: string): ChordShape {
 }
 
 /**
- * Chords worth showing in the beginner picker, in the classic I-V-vi-IV order
- * that lets a first-time player make music immediately.
+ * Resolve the selected chord, falling back to open strings for "none selected".
+ *
+ * The one place that decides what an unselected chord sounds like, so the panel
+ * labels, the audio engine and the UI readout can never disagree about it.
  */
-export const BEGINNER_CHORD_IDS: readonly string[] = ["Em", "C", "G", "D", "Am", "E"];
+export function getChordOrOpen(id: string | null | undefined): ChordShape {
+  if (id == null) return OPEN_STRINGS;
+  return BY_ID.get(id) ?? OPEN_STRINGS;
+}

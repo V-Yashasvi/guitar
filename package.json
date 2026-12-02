@@ -1,7 +1,7 @@
 {
-  "name": "ghostfret",
+  "name": "airguitar",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Virtual guitar: on-screen chord ring + six pluckable strings, played by webcam hand tracking or a mouse.",
   "scripts": {

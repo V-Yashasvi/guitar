@@ -1,14 +1,16 @@
 /**
- * String panel canvas (M0): six lines + ghost cursor + stroke trail (§7.6).
+ * String panel canvas: six lines, hand skeleton, and stroke feedback.
  * Canvas-drawn at 60fps; React only re-renders the readout header.
  * Pointer -> normalized coords; layout derived from canvas size.
  */
 import { useEffect, useRef } from "react";
-import { requireChord } from "../domain/chords/chordData";
+import { getChordOrOpen } from "../domain/chords/chordData";
 import { noteNameFor } from "../domain/chords/voicing";
 import { STRING_COUNT, STRING_NAMES } from "../domain/constants";
 import type { StringPanelLayout } from "../domain/types";
 import { useAppStore } from "../store/useAppStore";
+import { drawHandSkeleton, type HandOverlay } from "../tracking/skeletonDraw";
+
 export function layoutForRect(_w: number, h: number): StringPanelLayout {
   const top = 0.12 * h, bottom = 0.88 * h;
   const lineY: number[] = [];
@@ -18,14 +20,13 @@ export function layoutForRect(_w: number, h: number): StringPanelLayout {
   return { lineY, xMin: 0.04, xMax: 0.96, ySlack: 0.05 };
 }
 interface Props {
-  onCursor: (x: number, y: number) => void;
   layoutRef: React.MutableRefObject<StringPanelLayout>;
   /** Imperative feed for the tracked right hand (invisible-DOM path). */
   onApi?: (api: { setExternal: (p: { x: number; y: number; armed: boolean } | null) => void }) => void;
+  handRef?: { current: HandOverlay | null };
 }
-export function StringPanel({ onCursor, layoutRef, onApi }: Props) {
+export function StringPanel({ layoutRef, onApi, handRef }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const chordId = useAppStore((s) => s.chordId);
   const lastStroke = useAppStore((s) => s.lastStroke);
   const cursor = useRef<{ x: number; y: number; armed: boolean } | null>(null);
   /** Tracked-hand pick ghost (separate from the mouse cursor). */
@@ -72,7 +73,7 @@ export function StringPanel({ onCursor, layoutRef, onApi }: Props) {
       layoutRef.current = layoutForRect(r.width, r.height);
       const W = canvas.width, H = canvas.height;
       ctx.clearRect(0, 0, W, H);
-      const shape = requireChord(useAppStore.getState().chordId);
+      const shape = getChordOrOpen(useAppStore.getState().chordId);
       const L = layoutRef.current;
       ctx.save(); ctx.scale(dpr, dpr);
       const w = r.width, h = r.height;
@@ -151,15 +152,7 @@ export function StringPanel({ onCursor, layoutRef, onApi }: Props) {
         if (!e.armed) {
           ctx.fillStyle = "#6b7c8e";
           ctx.font = "10px ui-monospace, monospace";
-          // Say WHY it's silent, for the current gate — instructional, not generic.
-          const gate = useAppStore.getState().handGate;
-          ctx.fillText(
-            gate === "pinch" ? "pinch to play" :
-            gate === "shapeDirection" ? "open↓ fist↑" :
-            gate === "fistOpen" ? "open hand plays" :
-            "silent (gate)",
-            px + 12, py - 8,
-          );
+          ctx.fillText("open hand ↓ · fist ↑", px + 12, py - 8);
         }
       }
       const c = cursor.current;
@@ -167,11 +160,18 @@ export function StringPanel({ onCursor, layoutRef, onApi }: Props) {
         ctx.fillStyle = c.armed ? "#22d3ee" : "#4b5563";
         ctx.beginPath(); ctx.arc(c.x * w, c.y * h, 8, 0, Math.PI * 2); ctx.fill();
       }
+      const hand = handRef?.current;
+      if (hand) {
+        drawHandSkeleton(ctx, hand.points, {
+          w, h, role: "S", armed: hand.armed,
+          strokeDir: hand.strokeDir, leadingFinger: hand.leadingFinger,
+        });
+      }
       ctx.restore();
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [layoutRef]);
+  }, [handRef, layoutRef]);
   return (
     <div className="relative h-full w-full">
       <canvas
@@ -182,13 +182,11 @@ export function StringPanel({ onCursor, layoutRef, onApi }: Props) {
           const x = (e.clientX - r.left) / r.width;
           const y = (e.clientY - r.top) / r.height;
           cursor.current = { x, y, armed: true };
-          onCursor(x, y);
         }}
         onPointerLeave={() => { cursor.current = null; }}
       />
       <div className="pointer-events-none absolute left-3 top-2 text-sm text-muted">
-        chord <span className="tnum text-text">{chordId}</span>
-        <span className="ml-3 text-xs">sweep ↓↑ across the lines — every crossing plucks</span>
+        <span className="text-xs">drag mouse across strings · open hand + ↓ down · fist + ↑ up</span>
       </div>
     </div>
   );

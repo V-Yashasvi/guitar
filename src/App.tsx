@@ -1,28 +1,19 @@
-/**
- * App shell (M3): audio gate + camera gate; ring + strings side by side.
- * The mouse always works. When the camera is ready, the LEFT hand drives the
- * chord ring and the RIGHT hand drives the strings — through the same Pointer
- * path as the mouse, so panels never know the source (PLAN_V2 §12.3).
- */
+/** AirGuitar v1: the left hand selects chords and the right hand plays strings. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GuitarAudioEngine } from "./audio/engine";
 import { Instrument } from "./engine/instrument";
 import { createRingController } from "./domain/panels/ringController";
 import { ringSlots } from "./domain/panels/ringPanel";
-import { INPUT_DEFAULTS } from "./domain/constants";
-import { HAND_MAPPING_DEFAULTS } from "./tracking/handMapping";
 import type { Pointer, StringPanelLayout } from "./domain/types";
 import { MousePointerAdapter } from "./input/mouseAdapter";
 import { HandPointerAdapter } from "./input/handAdapter";
-import { pickPoint } from "./tracking/landmarks";
 import { useCameraTracking } from "./hooks/useCameraTracking";
 import { useAppStore } from "./store/useAppStore";
-import type { CameraStatus } from "./hooks/useCameraTracking";
 import { ChordRing } from "./ui/ChordRing";
 import { StringPanel } from "./ui/StringPanel";
-import { RingControls } from "./ui/RingControls";
-import { PatternPractice } from "./ui/PatternPractice";
-import { CameraControls, CameraPreview } from "./ui/CameraPanel";
+import { CameraControls, CameraVideoSource } from "./ui/CameraControls";
+import { mapHandLandmarks } from "./tracking/handMapping";
+import type { HandOverlay } from "./tracking/skeletonDraw";
 
 /** Map a viewport-normalized point into an element's local [0,1]² space. */
 function toLocal(p: { x: number; y: number }, el: HTMLElement | null) {
@@ -47,101 +38,84 @@ export function App() {
   );
   const status = useAppStore((s) => s.audioStatus);
   const setStatus = useAppStore((s) => s.setAudioStatus);
-  const lastStroke = useAppStore((s) => s.lastStroke);
-  const strokeCount = useAppStore((s) => s.strokeCount);
   const [error, setError] = useState<string | null>(null);
-  const [camStatus, setCamStatus] = useState<CameraStatus>("off");
-  void camStatus; // tracked for future UI badges; controls derive from camStat
+  const [setupOpen, setSetupOpen] = useState(true);
 
-  // Shared dwell brain: the ring canvas (mouse) and the hand path both feed it.
-  const ringMode = useAppStore((s) => s.ringMode);
-  const ringKey = useAppStore((s) => s.ringKey);
   const ringController = useMemo(
-    () => createRingController(ringSlots(ringMode, ringKey), useAppStore.getState().chordId),
-    [], // setSlots keeps it in sync on mode/key changes
+    () => createRingController(ringSlots("key", "C"), useAppStore.getState().chordId),
+    [],
   );
-
-  // Hand adapter + camera hook. onResult routes: hand-left -> ring, hand-right -> strings.
   const handAdapter = useMemo(() => new HandPointerAdapter(), []);
   const ringEl = useRef<HTMLDivElement | null>(null);
   const stringsEl = useRef<HTMLDivElement | null>(null);
-  const ringApi = useRef<{ feedExternal: (x: number, y: number, t: number, armed: boolean) => void; clearExternal: () => void } | null>(null);
-  const stringsApi = useRef<{ setExternal: (p: { x: number; y: number; armed: boolean } | null) => void } | null>(null);
-  const { videoRef, status: camStat, detail: camDetail, snapshot: camSnap, start: startCam, stop: stopCam, onResult } =
-    useCameraTracking();
+  const ringApi = useRef<{
+    feedExternal: (x: number, y: number, t: number, armed: boolean) => void;
+    clearExternal: () => void;
+  } | null>(null);
+  const stringsApi = useRef<{
+    setExternal: (p: { x: number; y: number; armed: boolean } | null) => void;
+  } | null>(null);
+  const leftHandOverlay = useRef<HandOverlay | null>(null);
+  const rightHandOverlay = useRef<HandOverlay | null>(null);
+  const {
+    videoRef,
+    status: camStat,
+    detail: camDetail,
+    start: startCam,
+    stop: stopCam,
+    onResult,
+  } = useCameraTracking();
 
-  // Camera results -> hand adapter -> per-hand routing into the panels.
   useEffect(() => {
     const off = onResult((snap) => {
-      // Reach calibration: sample the camera-y range of both role points
-      // (palm for strumming, fingertip for the ring) while it runs.
-      const stReach = useAppStore.getState();
-      if (stReach.reachCalibrating) {
-        for (const h of snap.hands) {
-          stReach.feedReachSample(pickPoint(h.points).y);
-          stReach.feedReachSample(h.points[8]?.y ?? pickPoint(h.points).y);
-        }
-      }
       const pts = handAdapter.push(snap.hands, snap.tMono);
-      let anyHand = false;
+      const roles = handAdapter.handsForRole();
+      const mapping = handAdapter.mappingConfig();
       let ringHandLive = false;
+      let stringsHandLive = false;
+      leftHandOverlay.current = null;
+      rightHandOverlay.current = null;
       for (const p of pts) {
-        anyHand = true;
+        if (p.id !== "hand-left" && p.id !== "hand-right") continue;
+        const source = roles.get(p.id);
+        const overlay: HandOverlay | null = source
+          ? {
+              points: mapHandLandmarks(source.points, p.id, mapping, {
+                ringGain: false,
+                strumGain: false,
+              }),
+              armed: p.armed,
+              strokeDir: handAdapter.strokeDirFor(p.id),
+              leadingFinger: false,
+            }
+          : null;
         if (p.id === "hand-left") {
+          leftHandOverlay.current = overlay;
           ringHandLive = true;
           const loc = toLocal(p, ringEl.current);
           if (loc && ringApi.current) {
             ringApi.current.feedExternal(loc.x, loc.y, p.tMono, p.armed);
           }
-        } else if (p.id === "hand-right") {
+        } else {
+          rightHandOverlay.current = overlay;
+          stringsHandLive = true;
           const loc = toLocal(p, stringsEl.current);
           if (loc) {
             const local: Pointer = { ...p, x: loc.x, y: loc.y };
-            // Show the pick on the panel (position + armed state), then play.
             stringsApi.current?.setExternal({ x: loc.x, y: loc.y, armed: p.armed });
             instrument.feed(local);
           }
         }
       }
       if (!ringHandLive) ringApi.current?.clearExternal();
-      if (!anyHand) stringsApi.current?.setExternal(null);
+      if (!stringsHandLive) stringsApi.current?.setExternal(null);
       instrument.idleFlush(snap.tMono);
     });
     return off;
   }, [onResult, handAdapter, instrument]);
 
-  // Store settings (gate, mirror, swap) -> hand adapter, live.
   useEffect(() => {
-    const unsub = useAppStore.subscribe((s) => {
-      handAdapter.setConfig({
-        input: { ...INPUT_DEFAULTS, gate: s.handGate },
-        mapping: {
-          ...HAND_MAPPING_DEFAULTS,
-          mirrorX: s.mirrorHands,
-          swapHands: s.swapHands,
-          reachYMin: s.reachYMin,
-          reachYMax: s.reachYMax,
-          ringGain: s.ringGain,
-        },
-      });
-    });
-    const s = useAppStore.getState();
-    handAdapter.setConfig({
-      input: { ...INPUT_DEFAULTS, gate: s.handGate },
-      mapping: { ...HAND_MAPPING_DEFAULTS, mirrorX: s.mirrorHands, swapHands: s.swapHands, reachYMin: s.reachYMin, reachYMax: s.reachYMax, ringGain: s.ringGain },
-    });
-    return unsub;
-  }, [handAdapter]);
-  const mirrorHands = useAppStore((s) => s.mirrorHands);
-  const swapHands = useAppStore((s) => s.swapHands);
-  const panelEl = useRef<HTMLDivElement>(null);
-  // Mirror of the cursor for the canvas ghost dot. The adapter feeds the
-  // instrument; the canvas only *displays* this mirror (never drives logic).
-  const cursorMirror = useRef<{ x: number; y: number } | null>(null);
-  // The adapter owns the DOM listeners; StringPanel stays a dumb canvas that
-  // renders cursors + strings. Panels never read events directly (§12.3).
-  useEffect(() => {
-    const adapter = new MousePointerAdapter(() => panelEl.current);
+    const adapter = new MousePointerAdapter(() => stringsEl.current);
     adapter.start();
     const off = adapter.onPointers((ps, t) => {
       const p = ps[0];
@@ -157,6 +131,7 @@ export function App() {
       adapter.stop();
     };
   }, [instrument]);
+
   const enable = async () => {
     setError(null);
     setStatus("loading");
@@ -164,71 +139,106 @@ export function App() {
       audio.onStatus(setStatus);
       await audio.ensureReady();
     } catch {
-      setError("Audio failed to load (samples need network). You can still move the pointer and watch detection.");
+      setError("Sound could not load. Check your connection and try again.");
       setStatus("failed");
     }
   };
+  const soundLabel = status === "ready" ? "Sound on" : status === "loading" ? "Loading sound" : "Sound off";
+  const cameraLabel = camStat === "ready"
+    ? "Camera on"
+    : camStat === "requesting" || camStat === "loading-model"
+      ? "Camera starting"
+      : camStat === "denied"
+        ? "Camera denied"
+        : "Camera off";
+
   return (
     <div className="flex h-full flex-col gap-3 p-4">
+      <CameraVideoSource videoRef={videoRef} />
       <header className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold tracking-tight">
-          GhostFret <span className="text-sm font-normal text-muted">M2 · ring + strings + practice</span>
-        </h1>
-        <div className="tnum text-xs text-muted">
-          audio: <span className={status === "ready" ? "text-ok" : status === "failed" ? "text-err" : "text-warn"}>{status}</span>
-          {strokeCount > 0 && <span className="ml-3">strokes: {strokeCount}</span>}
+        <h1 className="text-lg font-semibold tracking-tight">AirGuitar</h1>
+        <div className="flex items-center gap-3">
+          <span className="tnum text-xs text-muted" aria-live="polite">
+            {soundLabel} · {cameraLabel}
+          </span>
+          <button
+            onClick={() => setSetupOpen(true)}
+            className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:border-accent"
+          >
+            Setup
+          </button>
         </div>
       </header>
-      {status !== "ready" && (
-        <button
-          onClick={enable}
-          className="w-fit rounded-lg border border-accent bg-accent/15 px-4 py-2 text-sm font-medium"
-        >
-          {status === "loading" ? "loading guitar samples…" : "🔊 enable sound"}
-        </button>
-      )}
-      {error && <p className="text-sm text-err">{error}</p>}
-      <RingControls />
-      <PatternPractice engine={audio} />
-      <CameraControls
-        status={camStat}
-        detail={camDetail}
-        onStart={() => { setCamStatus("requesting"); void startCam(); }}
-        onStop={() => { stopCam(); setCamStatus("off"); }}
-      />
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="flex min-h-0 flex-col gap-3">
           <div className="min-h-48 flex-1" ref={ringEl}>
             <ChordRing
               controller={ringController}
+              handRef={leftHandOverlay}
               onApi={(api) => { ringApi.current = api; }}
               onPointer={(p) => { instrument.idleFlush(p.tMono); }}
             />
           </div>
         </div>
         <div className="flex min-h-0 flex-col gap-3">
-          <CameraPreview
-            videoRef={videoRef}
-            status={camStat}
-            hands={camSnap.hands}
-            mirror={mirrorHands}
-            swapHands={swapHands}
-          />
           <div className="min-h-48 flex-1" ref={stringsEl}>
             <StringPanel
               layoutRef={layoutRef}
+              handRef={rightHandOverlay}
               onApi={(api) => { stringsApi.current = api; }}
-              onCursor={(x, y) => { cursorMirror.current = { x, y }; }}
             />
           </div>
         </div>
       </div>
-      <footer className="tnum text-xs text-muted">
-        hands tracked: {camSnap.hands.length}{camStat === "ready" ? "" : " (camera off)"} ·{" "}
-        {lastStroke
-          ? `last: ${lastStroke.direction} · ${lastStroke.stringSpan} string${lastStroke.stringSpan === 1 ? "" : "s"} · vel ${lastStroke.velocity}`
-          : "move across the lines to play — no camera needed yet"}
-      </footer>
+      {setupOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="setup-title"
+            className="max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-2xl"
+          >
+            <h2 id="setup-title" className="text-xl font-semibold">Set up AirGuitar</h2>
+            <p className="mt-1 text-sm text-muted">
+              Turn on sound and/or camera. The mouse works without camera access.
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <h3 className="font-medium">Sound</h3>
+                <p className="mt-1 text-sm text-muted">Enable guitar audio.</p>
+                <button
+                  onClick={enable}
+                  disabled={status === "loading" || status === "ready"}
+                  className="mt-2 rounded-lg border border-accent bg-accent/15 px-4 py-2 text-sm font-medium disabled:opacity-60"
+                >
+                  {status === "ready" ? "Sound is on" : status === "loading" ? "Loading sound…" : "Enable sound"}
+                </button>
+                {error && <p className="mt-2 text-sm text-err" role="alert">{error}</p>}
+              </div>
+              <div>
+                <h3 className="font-medium">Hand tracking</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Use your hands to choose chords and strum. Camera video is not displayed.
+                </p>
+                <div className="mt-2">
+                  <CameraControls
+                    status={camStat}
+                    detail={camDetail}
+                    onStart={() => { void startCam(); }}
+                    onStop={stopCam}
+                  />
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => setSetupOpen(false)}
+              className="mt-5 w-full rounded-lg bg-accent px-4 py-2.5 font-semibold text-black"
+            >
+              Start playing
+            </button>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * Stroke grouping: from plucks to *strokes* (PLAN_V2 §7.4).
+ * Stroke grouping: from plucks to *strokes*.
  *
  * The string panel emits individual PluckEvents. Rhythm scoring, the visual
  * trail, and loudness all think in strokes, so plucks that belong to one
